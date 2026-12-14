@@ -3,6 +3,13 @@
 > **可操作網址：**https://conference-checkin-rho.vercel.app
 >
 > **GitHub repository：**https://github.com/wuleoeluw/conference-checkin
+>
+> **作業示範登入：**
+>
+> - 工作人員：`staff-001@local.invalid` / `staff1234`
+> - 管理員：`admin@conference.local` / `admin1234`
+>
+> 以上帳密只供本機記憶體模式與作業展示；正式活動必須更換並改用安全的帳號佈建流程。
 
 ## 目錄
 
@@ -314,7 +321,7 @@ pnpm db:seed
 pnpm dev
 ```
 
-本機記憶體模式提供以下示範登入：
+本機記憶體模式的示範登入與 README 上方相同：
 
 ```text
 工作人員：staff-001@local.invalid / staff1234
