@@ -1,6 +1,7 @@
 import { createError, readBody } from 'h3'
 import { requireStaff } from '../../../utils/auth'
 import { parseAttendeesCsv } from '../../../utils/csv'
+import { previewAttendeeImport } from '../../../utils/persistence'
 
 interface PreviewImportBody {
   csv?: string
@@ -22,7 +23,12 @@ export default defineEventHandler(async (event) => {
 
   try {
     const records = parseAttendeesCsv(body.csv)
-    return { data: records, count: records.length }
+    const preview = await previewAttendeeImport(records)
+    return {
+      data: preview,
+      count: preview.length,
+      conflicts: preview.filter((item) => item.action === 'conflict').length
+    }
   } catch (error) {
     throw createError({
       statusCode: 400,

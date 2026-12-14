@@ -2,6 +2,7 @@ export {
   cancelRegisteredAttendee,
   findAttendees,
   importAttendees,
+  previewAttendeeImport,
   registerOnSiteAttendee,
   replaceRegisteredAttendee
 } from '../repositories/attendees'

@@ -38,9 +38,22 @@ export default defineEventHandler(async (event) => {
     throw error
   }
 
-  const imported = await importAttendees(records)
-  return {
-    data: imported,
-    count: imported.length
+  try {
+    const imported = await importAttendees(records)
+    return {
+      data: imported,
+      count: imported.length,
+      created: imported.filter((item) => item.action === 'create').length,
+      updated: imported.filter((item) => item.action === 'update').length,
+      unchanged: imported.filter((item) => item.action === 'unchanged').length
+    }
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith('IMPORT_CONFLICT')) {
+      throw createError({
+        statusCode: 409,
+        statusMessage: '匯入資料與既有名單衝突，請先處理預覽錯誤。'
+      })
+    }
+    throw error
   }
 })

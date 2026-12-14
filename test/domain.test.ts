@@ -8,7 +8,9 @@ import {
   listSessionUpdates,
   replaceAttendee,
   updateVenueOccupied,
-  listVenueOccupancy
+  listVenueOccupancy,
+  previewImportedAttendees,
+  syncImportedAttendees
 } from '../server/utils/domain'
 import { parseAttendeesCsv } from '../server/utils/csv'
 import { hashPassword, verifyPassword } from '../server/utils/password'
@@ -160,6 +162,35 @@ describe('attendee CSV parsing', () => {
     expect(() =>
       parseAttendeesCsv('name,company_name,mobile\n王小明,,0911222333')
     ).toThrow('CSV_ROW_INVALID_2')
+  })
+
+  it('reads an optional registration code for safe re-import', () => {
+    const records = parseAttendeesCsv(
+      'registration_code,name,company_name,mobile\nREG-2026-001,王小明,星辰科技,0911222333'
+    )
+    expect(records[0].registrationCode).toBe('REG-2026-001')
+  })
+})
+
+describe('attendee import synchronization', () => {
+  beforeEach(() => {
+    __resetInMemoryDataForTests()
+  })
+
+  it('updates matching attendees without creating duplicates', () => {
+    const record = {
+      registrationCode: 'REG-2026-001',
+      name: '王小明',
+      companyName: '星辰科技股份有限公司',
+      mobile: '0911222333',
+      email: 'updated@example.com'
+    }
+
+    expect(previewImportedAttendees([record])[0].action).toBe('update')
+    const imported = syncImportedAttendees([record])
+    expect(imported[0].action).toBe('update')
+    expect(imported[0].attendee.companyName).toBe('星辰科技股份有限公司')
+    expect(previewImportedAttendees([record])[0].action).toBe('unchanged')
   })
 })
 

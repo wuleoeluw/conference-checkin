@@ -3,14 +3,19 @@ import type {
   AttendeeReplacement
 } from '../../shared/types/conference'
 import {
-  bulkImportAttendees,
   cancelAttendee,
   createOnSiteAttendee,
+  previewImportedAttendees,
   replaceAttendee,
-  searchAttendees
+  searchAttendees,
+  syncImportedAttendees
 } from '../utils/domain'
 import { getPrismaClient, usesPrisma } from '../utils/prisma'
-import type { CreateAttendeeInput, ReplaceAttendeeInput } from './contracts'
+import type {
+  CreateAttendeeInput,
+  ImportPreviewItem,
+  ReplaceAttendeeInput
+} from './contracts'
 import {
   ensureStaffUser,
   registrationValues,
@@ -53,11 +58,119 @@ export async function registerOnSiteAttendee(
   )
 }
 
-export async function importAttendees(
+export async function importAttendees(records: CreateAttendeeInput[]): Promise<
+  Array<{
+    attendee: Attendee
+    action: 'create' | 'update' | 'unchanged'
+  }>
+> {
+  if (!usesPrisma()) return syncImportedAttendees(records)
+
+  const preview = await previewAttendeeImport(records)
+  const conflict = preview.find((item) => item.action === 'conflict')
+  if (conflict) throw new Error(`IMPORT_CONFLICT:${conflict.message}`)
+
+  return getPrismaClient().$transaction(async (tx) => {
+    const imported = []
+    for (const item of preview) {
+      if (item.action === 'unchanged') {
+        imported.push({
+          attendee: item.attendee!,
+          action: 'unchanged' as const
+        })
+        continue
+      }
+      if (item.action === 'create') {
+        const values = registrationValues()
+        const attendee = await tx.attendee.create({
+          data: {
+            registrationCode:
+              item.record.registrationCode || values.registrationCode,
+            ticketQrCode: item.record.registrationCode
+              ? `QR-${item.record.registrationCode}`
+              : values.ticketQrCode,
+            name: item.record.name.trim(),
+            companyName: item.record.companyName.trim(),
+            mobile: item.record.mobile.trim(),
+            email: item.record.email?.trim() || null
+          }
+        })
+        imported.push({
+          attendee: toAttendee(attendee),
+          action: 'create' as const
+        })
+        continue
+      }
+      const attendee = await tx.attendee.update({
+        where: { id: item.attendee!.id },
+        data: {
+          name: item.record.name.trim(),
+          companyName: item.record.companyName.trim(),
+          mobile: item.record.mobile.trim(),
+          email: item.record.email?.trim() || null
+        }
+      })
+      imported.push({
+        attendee: toAttendee(attendee),
+        action: 'update' as const
+      })
+    }
+    return imported
+  })
+}
+
+export async function previewAttendeeImport(
   records: CreateAttendeeInput[]
-): Promise<Attendee[]> {
-  if (!usesPrisma()) return bulkImportAttendees(records)
-  return Promise.all(records.map(registerOnSiteAttendee))
+): Promise<ImportPreviewItem[]> {
+  if (!usesPrisma()) return previewImportedAttendees(records)
+
+  const items: ImportPreviewItem[] = []
+  for (const record of records) {
+    const candidates = await getPrismaClient().attendee.findMany({
+      where: {
+        OR: [
+          ...(record.registrationCode
+            ? [{ registrationCode: record.registrationCode }]
+            : []),
+          { mobile: record.mobile }
+        ]
+      }
+    })
+    if (candidates.length > 1) {
+      items.push({
+        record,
+        action: 'conflict',
+        attendee: null,
+        message: '多筆參加者使用相同手機或報名編號'
+      })
+      continue
+    }
+    const attendee = candidates[0]
+    if (!attendee) {
+      items.push({ record, action: 'create', attendee: null })
+      continue
+    }
+    const mapped = toAttendee(attendee)
+    if (attendee.status !== 'registered') {
+      items.push({
+        record,
+        action: 'conflict',
+        attendee: mapped,
+        message: '此參加者已取消或更換，不會自動恢復'
+      })
+      continue
+    }
+    const unchanged =
+      attendee.name === record.name.trim() &&
+      attendee.companyName === record.companyName.trim() &&
+      attendee.email === (record.email?.trim() || null)
+    items.push({
+      record,
+      action: unchanged ? 'unchanged' : 'update',
+      attendee: mapped
+    })
+  }
+  return items
 }
 
 export async function cancelRegisteredAttendee(

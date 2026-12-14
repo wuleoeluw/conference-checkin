@@ -1,4 +1,5 @@
 export interface CsvAttendeeRecord {
+  registrationCode?: string
   name: string
   companyName: string
   mobile: string
@@ -56,6 +57,9 @@ export function parseAttendeesCsv(csvText: string): CsvAttendeeRecord[] {
   const companyIndex = headers.findIndex((header) => header === 'company_name')
   const mobileIndex = headers.findIndex((header) => header === 'mobile')
   const emailIndex = headers.findIndex((header) => header === 'email')
+  const registrationCodeIndex = headers.findIndex(
+    (header) => header === 'registration_code'
+  )
 
   if (nameIndex < 0 || companyIndex < 0 || mobileIndex < 0) {
     throw new Error('CSV_MISSING_REQUIRED_HEADERS')
@@ -63,6 +67,10 @@ export function parseAttendeesCsv(csvText: string): CsvAttendeeRecord[] {
 
   return rows.slice(1).map((values, lineIndex) => {
     const record = {
+      registrationCode:
+        registrationCodeIndex >= 0
+          ? values[registrationCodeIndex] || undefined
+          : undefined,
       name: values[nameIndex],
       companyName: values[companyIndex],
       mobile: values[mobileIndex],

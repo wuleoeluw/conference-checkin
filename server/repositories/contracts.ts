@@ -4,10 +4,20 @@ import type {
 } from '../../shared/types/conference'
 
 export interface CreateAttendeeInput {
+  registrationCode?: string
   name: string
   companyName: string
   mobile: string
   email?: string | null
+}
+
+export type ImportAction = 'create' | 'update' | 'unchanged' | 'conflict'
+
+export interface ImportPreviewItem {
+  record: CreateAttendeeInput
+  action: ImportAction
+  attendee: import('../../shared/types/conference').Attendee | null
+  message?: string
 }
 
 export interface ReplaceAttendeeInput {

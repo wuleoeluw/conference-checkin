@@ -2,10 +2,15 @@
 import { readableApiError } from '~/utils/api-error'
 
 interface PreviewRecord {
-  name: string
-  companyName: string
-  mobile: string
-  email: string | null
+  record: {
+    registrationCode?: string
+    name: string
+    companyName: string
+    mobile: string
+    email: string | null
+  }
+  action: 'create' | 'update' | 'unchanged' | 'conflict'
+  message?: string
 }
 
 const csvText = ref('')
@@ -33,16 +38,24 @@ async function previewImport(): Promise<void> {
   message.value = ''
   messageType.value = ''
   try {
-    const response = await $fetch<{ data: PreviewRecord[] }>(
-      '/api/import/attendees/preview',
-      {
-        method: 'POST',
-        body: { csv: csvText.value }
-      }
-    )
+    const response = await $fetch<{
+      data: PreviewRecord[]
+      conflicts: number
+    }>('/api/import/attendees/preview', {
+      method: 'POST',
+      body: { csv: csvText.value }
+    })
     preview.value = response.data
-    message.value = `驗證成功，共 ${preview.value.length} 位參加者。`
-    messageType.value = 'success'
+    const created = preview.value.filter(
+      (item) => item.action === 'create'
+    ).length
+    const updated = preview.value.filter(
+      (item) => item.action === 'update'
+    ).length
+    message.value = response.conflicts
+      ? `找到 ${response.conflicts} 筆衝突，請修正後再匯入。`
+      : `驗證成功：新增 ${created} 位、更新 ${updated} 位。`
+    messageType.value = response.conflicts ? 'error' : 'success'
   } catch (error) {
     message.value = readableApiError(error, 'CSV 驗證失敗，請檢查欄位。')
     messageType.value = 'error'
@@ -55,11 +68,16 @@ async function confirmImport(): Promise<void> {
   if (!preview.value.length) return
   importing.value = true
   try {
-    const response = await $fetch<{ count: number }>('/api/import/attendees', {
+    const response = await $fetch<{
+      count: number
+      created: number
+      updated: number
+      unchanged: number
+    }>('/api/import/attendees', {
       method: 'POST',
       body: { csv: csvText.value }
     })
-    message.value = `匯入完成，共新增 ${response.count} 位參加者。`
+    message.value = `匯入完成：新增 ${response.created}、更新 ${response.updated}、未變更 ${response.unchanged}。`
     messageType.value = 'success'
     preview.value = []
   } catch (error) {
@@ -88,7 +106,9 @@ async function confirmImport(): Promise<void> {
         accept=".csv,text/csv"
         @change="selectFile"
       />
-      <p>必要欄位：name、company_name、mobile；可選欄位：email。</p>
+      <p>
+        必要欄位：name、company_name、mobile；可選欄位：email、registration_code。
+      </p>
       <p v-if="fileName" class="file-name">已選擇：{{ fileName }}</p>
       <button
         type="button"
@@ -116,17 +136,29 @@ async function confirmImport(): Promise<void> {
               <th>公司</th>
               <th>手機</th>
               <th>Email</th>
+              <th>處理方式</th>
             </tr>
           </thead>
           <tbody>
             <tr
               v-for="(record, index) in preview"
-              :key="`${record.mobile}-${index}`"
+              :key="`${record.record.mobile}-${index}`"
             >
-              <td>{{ record.name }}</td>
-              <td>{{ record.companyName }}</td>
-              <td>{{ record.mobile }}</td>
-              <td>{{ record.email || '—' }}</td>
+              <td>{{ record.record.name }}</td>
+              <td>{{ record.record.companyName }}</td>
+              <td>{{ record.record.mobile }}</td>
+              <td>{{ record.record.email || '—' }}</td>
+              <td>
+                {{
+                  record.action === 'create'
+                    ? '新增'
+                    : record.action === 'update'
+                      ? '更新'
+                      : record.action === 'unchanged'
+                        ? '未變更'
+                        : record.message
+                }}
+              </td>
             </tr>
           </tbody>
         </table>
@@ -134,7 +166,9 @@ async function confirmImport(): Promise<void> {
       <button
         type="button"
         class="confirm-button"
-        :disabled="importing"
+        :disabled="
+          importing || preview.some((record) => record.action === 'conflict')
+        "
         @click="confirmImport"
       >
         {{ importing ? '匯入中' : `確認匯入 ${preview.length} 位` }}

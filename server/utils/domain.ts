@@ -385,6 +385,87 @@ export function bulkImportAttendees(
   return records.map((record) => createOnSiteAttendee(record))
 }
 
+export function previewImportedAttendees(
+  records: Array<{
+    registrationCode?: string
+    name: string
+    companyName: string
+    mobile: string
+    email?: string | null
+  }>
+): Array<{
+  record: (typeof records)[number]
+  action: 'create' | 'update' | 'unchanged' | 'conflict'
+  attendee: Attendee | null
+  message?: string
+}> {
+  return records.map((record) => {
+    const matches = Array.from(attendees.values()).filter(
+      (attendee) =>
+        (record.registrationCode &&
+          attendee.registrationCode === record.registrationCode) ||
+        attendee.mobile === record.mobile
+    )
+    if (matches.length > 1) {
+      return {
+        record,
+        action: 'conflict',
+        attendee: null,
+        message: '多筆參加者使用相同手機或報名編號'
+      }
+    }
+    const attendee = matches[0]
+    if (!attendee) return { record, action: 'create', attendee: null }
+    if (attendee.status !== 'registered') {
+      return {
+        record,
+        action: 'conflict',
+        attendee: { ...attendee },
+        message: '此參加者已取消或更換，不會自動恢復'
+      }
+    }
+    const unchanged =
+      attendee.name === record.name.trim() &&
+      attendee.companyName === record.companyName.trim() &&
+      attendee.email === (record.email?.trim() || null)
+    return {
+      record,
+      action: unchanged ? 'unchanged' : 'update',
+      attendee: { ...attendee }
+    }
+  })
+}
+
+export function syncImportedAttendees(
+  records: Array<{
+    registrationCode?: string
+    name: string
+    companyName: string
+    mobile: string
+    email?: string | null
+  }>
+): Array<{ attendee: Attendee; action: 'create' | 'update' | 'unchanged' }> {
+  return previewImportedAttendees(records).map((item) => {
+    if (item.action === 'conflict') throw new Error('IMPORT_CONFLICT')
+    if (item.action === 'create') {
+      const attendee = createOnSiteAttendee(item.record)
+      return { attendee, action: 'create' }
+    }
+    const attendee = item.attendee!
+    const stored = attendees.get(attendee.id)!
+    if (item.action === 'update') {
+      stored.name = item.record.name.trim()
+      stored.companyName = item.record.companyName.trim()
+      stored.mobile = item.record.mobile.trim()
+      stored.email = item.record.email?.trim() || null
+    }
+    return {
+      attendee: { ...stored },
+      action: item.action === 'unchanged' ? 'unchanged' : 'update'
+    }
+  })
+}
+
 export function __resetInMemoryDataForTests(): void {
   attendees.clear()
   for (const attendee of seedAttendees) {
