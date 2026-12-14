@@ -232,6 +232,9 @@ export function replaceAttendee(input: ReplacementInput): {
   if (!originalAttendee) {
     throw new Error('ATTENDEE_NOT_FOUND')
   }
+  if (originalAttendee.status !== 'registered') {
+    throw new Error('ATTENDEE_NOT_REPLACEABLE')
+  }
 
   const replacement = createOnSiteAttendee({
     name: input.name,

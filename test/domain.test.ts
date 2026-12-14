@@ -3,7 +3,8 @@ import {
   __resetInMemoryDataForTests,
   checkInByRegistrationCode,
   createSessionUpdate,
-  listSessionUpdates
+  listSessionUpdates,
+  replaceAttendee
 } from '../server/utils/domain'
 
 describe('check-in duplication rules', () => {
@@ -54,5 +55,37 @@ describe('session update replay', () => {
     const updates = listSessionUpdates(u1.id)
     expect(updates).toHaveLength(1)
     expect(updates[0].id).toBe(u2.id)
+  })
+})
+
+describe('attendee replacement', () => {
+  beforeEach(() => {
+    __resetInMemoryDataForTests()
+  })
+
+  it('records the original attendee and prevents replacing it again', () => {
+    const result = replaceAttendee({
+      originalAttendeeId: 'att-001',
+      name: '張大華',
+      mobile: '0933111222',
+      reason: '公司臨時換人',
+      staffId: 'staff-001'
+    })
+
+    expect(result.originalAttendee.status).toBe('replaced')
+    expect(result.replacement.companyName).toBe(
+      result.originalAttendee.companyName
+    )
+    expect(result.replacementRecord.originalAttendeeId).toBe('att-001')
+    expect(result.replacementRecord.newAttendeeId).toBe(result.replacement.id)
+
+    expect(() =>
+      replaceAttendee({
+        originalAttendeeId: 'att-001',
+        name: '李小美',
+        mobile: '0955222333',
+        staffId: 'staff-001'
+      })
+    ).toThrow('ATTENDEE_NOT_REPLACEABLE')
   })
 })
