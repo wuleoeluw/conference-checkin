@@ -1,4 +1,4 @@
-interface CsvAttendeeRecord {
+export interface CsvAttendeeRecord {
   name: string
   companyName: string
   mobile: string
@@ -9,17 +9,49 @@ function normalizeHeader(value: string): string {
   return value.trim().toLowerCase().replaceAll(' ', '_')
 }
 
-export function parseAttendeesCsv(csvText: string): CsvAttendeeRecord[] {
-  const lines = csvText
-    .split('\n')
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0)
+function parseCsvRows(csvText: string): string[][] {
+  const rows: string[][] = []
+  let row: string[] = []
+  let field = ''
+  let quoted = false
 
-  if (lines.length < 2) {
+  for (let index = 0; index < csvText.length; index += 1) {
+    const character = csvText[index]
+    if (character === '"') {
+      if (quoted && csvText[index + 1] === '"') {
+        field += '"'
+        index += 1
+      } else {
+        quoted = !quoted
+      }
+    } else if (character === ',' && !quoted) {
+      row.push(field.trim())
+      field = ''
+    } else if ((character === '\n' || character === '\r') && !quoted) {
+      if (character === '\r' && csvText[index + 1] === '\n') index += 1
+      row.push(field.trim())
+      if (row.some((value) => value.length > 0)) rows.push(row)
+      row = []
+      field = ''
+    } else {
+      field += character
+    }
+  }
+
+  if (quoted) throw new Error('CSV_UNCLOSED_QUOTE')
+  row.push(field.trim())
+  if (row.some((value) => value.length > 0)) rows.push(row)
+  return rows
+}
+
+export function parseAttendeesCsv(csvText: string): CsvAttendeeRecord[] {
+  const rows = parseCsvRows(csvText.replace(/^\uFEFF/, ''))
+
+  if (rows.length < 2) {
     throw new Error('CSV_NEEDS_HEADER_AND_ROWS')
   }
 
-  const headers = lines[0].split(',').map((header) => normalizeHeader(header))
+  const headers = rows[0].map(normalizeHeader)
   const nameIndex = headers.findIndex((header) => header === 'name')
   const companyIndex = headers.findIndex((header) => header === 'company_name')
   const mobileIndex = headers.findIndex((header) => header === 'mobile')
@@ -29,8 +61,7 @@ export function parseAttendeesCsv(csvText: string): CsvAttendeeRecord[] {
     throw new Error('CSV_MISSING_REQUIRED_HEADERS')
   }
 
-  return lines.slice(1).map((line, lineIndex) => {
-    const values = line.split(',').map((value) => value.trim())
+  return rows.slice(1).map((values, lineIndex) => {
     const record = {
       name: values[nameIndex],
       companyName: values[companyIndex],

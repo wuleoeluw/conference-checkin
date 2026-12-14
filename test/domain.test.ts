@@ -7,6 +7,7 @@ import {
   listSessionUpdates,
   replaceAttendee
 } from '../server/utils/domain'
+import { parseAttendeesCsv } from '../server/utils/csv'
 
 describe('check-in duplication rules', () => {
   beforeEach(() => {
@@ -100,5 +101,28 @@ describe('attendee replacement', () => {
         staffId: 'staff-001'
       })
     ).toThrow('ATTENDEE_NOT_REPLACEABLE')
+  })
+})
+
+describe('attendee CSV parsing', () => {
+  it('supports Excel CSV quoting, line endings, and UTF-8 BOM', () => {
+    const records = parseAttendeesCsv(
+      '\uFEFFname,company_name,mobile,email\r\n"王,小明","星辰,科技",0911222333,ming@example.com\r\n'
+    )
+
+    expect(records).toEqual([
+      {
+        name: '王,小明',
+        companyName: '星辰,科技',
+        mobile: '0911222333',
+        email: 'ming@example.com'
+      }
+    ])
+  })
+
+  it('rejects an invalid row with its CSV row number', () => {
+    expect(() =>
+      parseAttendeesCsv('name,company_name,mobile\n王小明,,0911222333')
+    ).toThrow('CSV_ROW_INVALID_2')
   })
 })
