@@ -69,6 +69,14 @@ const onSiteForm = reactive({
 })
 const registering = ref(false)
 const registeredAttendee = ref<Attendee | null>(null)
+const replacingAttendee = ref<Attendee | null>(null)
+const replacementForm = reactive({
+  name: '',
+  mobile: '',
+  email: '',
+  reason: ''
+})
+const replacing = ref(false)
 
 const CACHE_KEY = 'conference-checkin-agenda-v1'
 
@@ -189,6 +197,58 @@ async function registerOnSite(): Promise<void> {
     checkinMessageType.value = 'error'
   } finally {
     registering.value = false
+  }
+}
+
+function beginReplacement(attendee: Attendee): void {
+  replacingAttendee.value = attendee
+  Object.assign(replacementForm, {
+    name: '',
+    mobile: '',
+    email: '',
+    reason: ''
+  })
+  checkinMessage.value = ''
+  checkinMessageType.value = ''
+}
+
+async function replaceSelectedAttendee(): Promise<void> {
+  const original = replacingAttendee.value
+  if (!original) return
+
+  replacing.value = true
+  checkinMessage.value = ''
+  checkinMessageType.value = ''
+  try {
+    const response = await $fetch<{
+      data: {
+        originalAttendee: Attendee
+        replacement: Attendee
+        replacementRecord: { id: string }
+      }
+    }>(`/api/attendees/${original.id}/replace`, {
+      method: 'POST',
+      headers: staffHeaders(),
+      body: {
+        name: replacementForm.name,
+        mobile: replacementForm.mobile,
+        email: replacementForm.email || null,
+        reason: replacementForm.reason || undefined
+      }
+    })
+
+    checkinCode.value = response.data.replacement.registrationCode
+    searchQuery.value = response.data.replacement.name
+    searchResults.value = [response.data.replacement]
+    await submitCheckin(response.data.replacement.registrationCode, 'name')
+    registeredAttendee.value = response.data.replacement
+    replacingAttendee.value = null
+  } catch (error) {
+    checkinMessage.value =
+      error instanceof Error ? error.message : '更換參加者失敗，請重試。'
+    checkinMessageType.value = 'error'
+  } finally {
+    replacing.value = false
   }
 }
 
@@ -459,24 +519,91 @@ onMounted(loadAgenda)
             <p>{{ attendee.companyName }}</p>
             <p>{{ attendee.mobile }} · {{ attendee.registrationCode }}</p>
           </div>
-          <button
-            type="button"
-            :disabled="checkingIn"
-            @click="
-              submitCheckin(
-                attendee.registrationCode,
-                /^\d{3}$/.test(searchQuery) ? 'mobile' : 'name'
-              )
-            "
-          >
-            報到
-          </button>
+          <div class="attendee-actions">
+            <button
+              type="button"
+              :disabled="checkingIn"
+              @click="
+                submitCheckin(
+                  attendee.registrationCode,
+                  /^\d{3}$/.test(searchQuery) ? 'mobile' : 'name'
+                )
+              "
+            >
+              報到
+            </button>
+            <button
+              type="button"
+              class="secondary-action"
+              :disabled="attendee.status !== 'registered'"
+              @click="beginReplacement(attendee)"
+            >
+              更換人員
+            </button>
+          </div>
         </article>
       </div>
 
       <p v-else-if="searchQuery.trim() && !searching" class="empty-search">
         沒有符合的參加者。
       </p>
+
+      <section v-if="replacingAttendee" class="replacement-section">
+        <div class="section-heading">
+          <p class="eyebrow">同公司更換參加者</p>
+          <h2>更換 {{ replacingAttendee.name }}</h2>
+        </div>
+        <p class="replacement-note">
+          公司維持為 {{ replacingAttendee.companyName || '未填公司名稱' }}，
+          原報名資料與換人紀錄會保留。
+        </p>
+        <form class="onsite-form" @submit.prevent="replaceSelectedAttendee">
+          <label>
+            新參加者姓名
+            <input
+              v-model="replacementForm.name"
+              type="text"
+              autocomplete="name"
+              required
+            />
+          </label>
+          <label>
+            手機
+            <input
+              v-model="replacementForm.mobile"
+              type="tel"
+              inputmode="tel"
+              autocomplete="tel"
+              required
+            />
+          </label>
+          <label>
+            Email（選填）
+            <input
+              v-model="replacementForm.email"
+              type="email"
+              autocomplete="email"
+            />
+          </label>
+          <label>
+            更換原因（選填）
+            <input v-model="replacementForm.reason" type="text" />
+          </label>
+          <div class="form-actions">
+            <button type="submit" :disabled="replacing">
+              {{ replacing ? '處理中' : '確認更換並報到' }}
+            </button>
+            <button
+              type="button"
+              class="secondary-action"
+              :disabled="replacing"
+              @click="replacingAttendee = null"
+            >
+              取消
+            </button>
+          </div>
+        </form>
+      </section>
 
       <section class="onsite-section">
         <div class="section-heading">
@@ -822,10 +949,36 @@ button {
   font-size: 13px;
 }
 
+.attendee-actions,
+.form-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.attendee-actions {
+  flex-direction: column;
+}
+
+.attendee-card .secondary-action {
+  color: #24324a;
+  background: #edf1f7;
+}
+
 .empty-search {
   margin: 14px 0;
   color: #69738a;
   text-align: center;
+}
+
+.replacement-section {
+  margin-top: 18px;
+}
+
+.replacement-note {
+  margin: 8px 0 0;
+  color: #69738a;
+  font-size: 14px;
+  line-height: 1.5;
 }
 
 .onsite-section {
@@ -877,6 +1030,15 @@ button {
   color: #fff;
   background: #1f6f4a;
   font-weight: 800;
+}
+
+.onsite-form .form-actions button {
+  flex: 1;
+}
+
+.onsite-form .secondary-action {
+  color: #24324a;
+  background: #edf1f7;
 }
 
 .onsite-form button:disabled {
