@@ -3,6 +3,7 @@ import {
   __resetInMemoryDataForTests,
   checkInByRegistrationCode,
   createSessionUpdate,
+  listSessions,
   listSessionUpdates,
   replaceAttendee
 } from '../server/utils/domain'
@@ -55,6 +56,18 @@ describe('session update replay', () => {
     const updates = listSessionUpdates(u1.id)
     expect(updates).toHaveLength(1)
     expect(updates[0].id).toBe(u2.id)
+    expect(
+      listSessions().find((session) => session.id === 'sess-001')
+    ).toMatchObject({
+      startAt: '2027-03-21T09:30:00+08:00',
+      status: 'changed'
+    })
+    expect(
+      listSessions().find((session) => session.id === 'sess-002')
+    ).toMatchObject({
+      venueId: 'venue-main',
+      status: 'changed'
+    })
   })
 })
 

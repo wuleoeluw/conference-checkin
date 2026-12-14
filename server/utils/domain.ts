@@ -347,6 +347,26 @@ export function createSessionUpdate(
   if (relatedSession) {
     relatedSession.status =
       input.updateType === 'cancelled' ? 'cancelled' : 'changed'
+    if (
+      input.updateType === 'room_change' &&
+      typeof input.payload.venueId === 'string'
+    ) {
+      relatedSession.venueId = input.payload.venueId
+    }
+    if (input.updateType === 'time_change') {
+      if (typeof input.payload.startAt === 'string') {
+        relatedSession.startAt = input.payload.startAt
+      }
+      if (typeof input.payload.endAt === 'string') {
+        relatedSession.endAt = input.payload.endAt
+      }
+    }
+    if (
+      input.updateType === 'speaker_change' &&
+      typeof input.payload.speakerName === 'string'
+    ) {
+      relatedSession.speakerName = input.payload.speakerName
+    }
   }
 
   updateBus.emit('session_update', update)
