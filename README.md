@@ -284,6 +284,9 @@ pnpm db:seed
 | PERSISTENCE_MODE         | 固定設為 `prisma`                      |
 | POSTGRES_PRISMA_URL      | Vercel + Supabase integration 自動提供 |
 | POSTGRES_URL_NON_POOLING | Vercel + Supabase integration 自動提供 |
+| AUTH_SESSION_SECRET      | 請設定為長度足夠的隨機密鑰             |
+| INITIAL_ADMIN_PASSWORD   | 舊資料首次登入升級時使用的管理員密碼   |
+| INITIAL_STAFF_PASSWORD   | 舊資料首次登入升級時使用的工作人員密碼 |
 
 此專案目前直接透過 PostgreSQL 使用 Supabase，不需要把 Supabase
 `NEXT_PUBLIC_*`、service-role key 或 secret key 放到 Vercel。

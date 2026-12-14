@@ -11,14 +11,14 @@ export default defineEventHandler(async (event) => {
   if (!body?.email?.trim() || !body.password) {
     throw createError({
       statusCode: 400,
-      statusMessage: 'email and password are required.'
+      statusMessage: '請輸入 Email 與密碼。'
     })
   }
   const staff = await authenticateStaff(body.email, body.password)
   if (!staff) {
     throw createError({
       statusCode: 401,
-      statusMessage: 'Invalid email or password.'
+      statusMessage: 'Email 或密碼不正確，請確認後再試。'
     })
   }
   startStaffSession(event, staff)

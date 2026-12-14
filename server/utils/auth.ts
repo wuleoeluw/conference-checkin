@@ -26,6 +26,10 @@ interface StoredStaff extends AuthStaff {
   isActive: boolean
 }
 
+const LEGACY_PASSWORD_HASH = 'not-used-by-header-auth'
+const INITIAL_ADMIN_PASSWORD = process.env.INITIAL_ADMIN_PASSWORD || 'admin1234'
+const INITIAL_STAFF_PASSWORD = process.env.INITIAL_STAFF_PASSWORD || 'staff1234'
+
 const localStaff: StoredStaff[] = [
   {
     id: 'admin-001',
@@ -105,16 +109,44 @@ export async function authenticateStaff(
   email: string,
   password: string
 ): Promise<AuthStaff | null> {
-  const staff = usesPrisma()
-    ? await getPrismaClient().staffUser.findUnique({
-        where: { email: email.trim().toLowerCase() }
-      })
-    : localStaff.find(
-        (item) => item.email.toLowerCase() === email.trim().toLowerCase()
-      )
-  if (!staff?.isActive || !verifyPassword(password, staff.passwordHash)) {
+  const normalizedEmail = email.trim().toLowerCase()
+  const prisma = usesPrisma() ? getPrismaClient() : null
+  let staff = prisma
+    ? await prisma.staffUser.findUnique({ where: { email: normalizedEmail } })
+    : localStaff.find((item) => item.email.toLowerCase() === normalizedEmail)
+  if (
+    !staff &&
+    prisma &&
+    normalizedEmail === 'admin@conference.local' &&
+    password === INITIAL_ADMIN_PASSWORD
+  ) {
+    staff = await prisma.staffUser.create({
+      data: {
+        id: 'admin-001',
+        name: 'Administrator',
+        email: normalizedEmail,
+        passwordHash: hashPassword(password),
+        role: 'admin'
+      }
+    })
+  }
+  if (!staff?.isActive) {
     return null
   }
+
+  if (staff.passwordHash === LEGACY_PASSWORD_HASH && prisma) {
+    const initialPassword =
+      staff.role === 'admin' ? INITIAL_ADMIN_PASSWORD : INITIAL_STAFF_PASSWORD
+    if (password !== initialPassword) return null
+
+    await prisma.staffUser.update({
+      where: { id: staff.id },
+      data: { passwordHash: hashPassword(password) }
+    })
+    return { id: staff.id, name: staff.name, role: staff.role }
+  }
+
+  if (!verifyPassword(password, staff.passwordHash)) return null
   return { id: staff.id, name: staff.name, role: staff.role }
 }
 

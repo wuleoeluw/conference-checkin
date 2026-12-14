@@ -1,6 +1,8 @@
 <script setup lang="ts">
 const props = defineProps<{
-  login: CallableFunction
+  // Parameter names document the callback contract consumed by this component.
+  // eslint-disable-next-line no-unused-vars
+  login: (email: string, password: string) => Promise<void>
 }>()
 const email = ref('staff-001@local.invalid')
 const password = ref('')
