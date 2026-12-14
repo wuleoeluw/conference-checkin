@@ -37,6 +37,16 @@ interface Attendee {
   checkinAt: string | null
 }
 
+interface SessionUpdate {
+  id: number
+  sessionId: string
+  updateType:
+    'room_change' | 'time_change' | 'speaker_change' | 'cancelled' | 'notice'
+  payload: Record<string, unknown>
+  createdByStaffId: string
+  createdAt: string
+}
+
 type ViewMode = 'agenda' | 'checkin'
 type CheckinChannel = 'qr' | 'name' | 'mobile'
 
@@ -77,8 +87,15 @@ const replacementForm = reactive({
   reason: ''
 })
 const replacing = ref(false)
+const eventStream = shallowRef<EventSource | null>(null)
+const streamStatus = ref<'connecting' | 'connected' | 'reconnecting'>(
+  'connecting'
+)
+const lastEventId = ref(0)
+const latestUpdate = ref<SessionUpdate | null>(null)
 
 const CACHE_KEY = 'conference-checkin-agenda-v1'
+const UPDATE_CURSOR_KEY = 'conference-checkin-update-cursor-v1'
 
 function staffHeaders(): Record<string, string> {
   return {
@@ -319,6 +336,91 @@ function writeCachedAgenda(value: CachedAgenda): void {
   localStorage.setItem(CACHE_KEY, JSON.stringify(value))
 }
 
+function persistAgenda(): void {
+  if (!syncedAt.value) return
+  writeCachedAgenda({
+    sessions: sessions.value,
+    venues: venues.value,
+    syncedAt: syncedAt.value
+  })
+}
+
+function applySessionUpdate(update: SessionUpdate): void {
+  if (update.id <= lastEventId.value) return
+
+  const session = sessions.value.find((item) => item.id === update.sessionId)
+  if (session) {
+    session.status = update.updateType === 'cancelled' ? 'cancelled' : 'changed'
+    if (
+      update.updateType === 'room_change' &&
+      typeof update.payload.venueId === 'string'
+    ) {
+      session.venueId = update.payload.venueId
+    }
+    if (update.updateType === 'time_change') {
+      if (typeof update.payload.startAt === 'string') {
+        session.startAt = update.payload.startAt
+      }
+      if (typeof update.payload.endAt === 'string') {
+        session.endAt = update.payload.endAt
+      }
+    }
+    if (
+      update.updateType === 'speaker_change' &&
+      typeof update.payload.speakerName === 'string'
+    ) {
+      session.speakerName = update.payload.speakerName
+    }
+  }
+
+  lastEventId.value = update.id
+  latestUpdate.value = update
+  syncedAt.value = new Date().toISOString()
+  localStorage.setItem(UPDATE_CURSOR_KEY, String(update.id))
+  persistAgenda()
+}
+
+async function replayMissedUpdates(): Promise<void> {
+  const savedCursor = Number.parseInt(
+    localStorage.getItem(UPDATE_CURSOR_KEY) ?? '0',
+    10
+  )
+  lastEventId.value =
+    Number.isFinite(savedCursor) && savedCursor >= 0 ? savedCursor : 0
+
+  const response = await $fetch<{ data: SessionUpdate[] }>(
+    `/api/session-updates?since=${lastEventId.value}`
+  )
+  for (const update of response.data) {
+    applySessionUpdate(update)
+  }
+}
+
+function connectSessionUpdates(): void {
+  eventStream.value?.close()
+  const source = new EventSource('/api/session-updates/stream')
+  eventStream.value = source
+  streamStatus.value = 'connecting'
+
+  source.onopen = () => {
+    streamStatus.value = 'connected'
+    usingCache.value = false
+  }
+  source.onerror = () => {
+    streamStatus.value = 'reconnecting'
+  }
+  source.addEventListener('session_update', (event) => {
+    const message = event as MessageEvent<string>
+    try {
+      applySessionUpdate(JSON.parse(message.data) as SessionUpdate)
+    } catch {
+      streamStatus.value = 'reconnecting'
+      source.close()
+      window.setTimeout(connectSessionUpdates, 1000)
+    }
+  })
+}
+
 function venueName(venueId: string): string {
   return venues.value.find((venue) => venue.id === venueId)?.name ?? venueId
 }
@@ -397,7 +499,20 @@ async function loadAgenda(): Promise<void> {
   }
 }
 
-onMounted(loadAgenda)
+onMounted(async () => {
+  await loadAgenda()
+  try {
+    await replayMissedUpdates()
+  } catch {
+    streamStatus.value = 'reconnecting'
+  } finally {
+    connectSessionUpdates()
+  }
+})
+
+onBeforeUnmount(() => {
+  eventStream.value?.close()
+})
 </script>
 
 <template>
@@ -681,8 +796,31 @@ onMounted(loadAgenda)
 
       <p v-if="usingCache" class="network-banner">目前為離線快取資料</p>
       <p v-else-if="syncedAt" class="sync-status">
-        最後更新：{{ formatSyncedAt(syncedAt) }}
+        <span
+          class="stream-indicator"
+          :class="streamStatus"
+          aria-hidden="true"
+        ></span>
+        {{ streamStatus === 'connected' ? '即時同步中' : '重新連線中' }}
+        · 最後更新：{{ formatSyncedAt(syncedAt) }}
       </p>
+
+      <article v-if="latestUpdate" class="update-alert" role="status">
+        <strong>議程異動</strong>
+        <span>
+          {{
+            latestUpdate.updateType === 'room_change'
+              ? '場次已更換廳別'
+              : latestUpdate.updateType === 'time_change'
+                ? '場次時間已調整'
+                : latestUpdate.updateType === 'speaker_change'
+                  ? '講者已更換'
+                  : latestUpdate.updateType === 'cancelled'
+                    ? '場次已取消'
+                    : '已發布新公告'
+          }}
+        </span>
+      </article>
 
       <p v-if="errorMessage" class="error-banner" role="alert">
         {{ errorMessage }}
@@ -1121,6 +1259,39 @@ h1 {
   margin: 0 0 14px;
   color: #69738a;
   font-size: 13px;
+}
+
+.stream-indicator {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 5px;
+  border-radius: 50%;
+  background: #d48b15;
+}
+
+.stream-indicator.connected {
+  background: #1f8f5f;
+}
+
+.stream-indicator.reconnecting {
+  background: #d45454;
+}
+
+.update-alert {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border-left: 4px solid #d48b15;
+  border-radius: 10px;
+  color: #6e4704;
+  background: #fff5d9;
+}
+
+.update-alert span {
+  font-size: 14px;
 }
 
 .loading-state,
