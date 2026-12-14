@@ -20,6 +20,10 @@ const {
   replacementForm,
   replacing,
   cancelling,
+  queuedCheckins,
+  syncingQueue,
+  loadQueue,
+  syncQueuedCheckins,
   searchAttendees,
   submitCheckin,
   registerOnSite,
@@ -27,6 +31,15 @@ const {
   replaceSelectedAttendee,
   cancelRegistration
 } = useCheckin()
+
+onMounted(() => {
+  loadQueue()
+  void syncQueuedCheckins()
+  window.addEventListener('online', syncQueuedCheckins)
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('online', syncQueuedCheckins)
+})
 </script>
 
 <template>
@@ -44,6 +57,18 @@ const {
         <input v-model="counterId" type="text" autocomplete="off" />
       </label>
     </div>
+
+    <p v-if="queuedCheckins.length" class="offline-queue" role="status">
+      {{ syncingQueue ? '正在同步' : '已暫存' }}
+      {{ queuedCheckins.length }} 筆離線報到。
+      <button
+        type="button"
+        :disabled="syncingQueue"
+        @click="syncQueuedCheckins"
+      >
+        立即同步
+      </button>
+    </p>
 
     <form class="code-form" @submit.prevent="submitCheckin(checkinCode, 'qr')">
       <label for="checkin-code">QR code 或報名編號</label>
@@ -305,6 +330,30 @@ const {
   background: #fff;
   font: inherit;
   font-size: 16px;
+}
+
+.offline-queue {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 0 14px;
+  padding: 11px 12px;
+  border-radius: 11px;
+  color: #805400;
+  background: #fff1c7;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.offline-queue button {
+  min-height: 36px;
+  padding: 7px 10px;
+  border: 1px solid #c18a1e;
+  border-radius: 9px;
+  color: #805400;
+  background: #fff;
+  font-weight: 800;
 }
 
 .code-form,

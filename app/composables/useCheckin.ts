@@ -3,6 +3,16 @@ import { readableApiError } from '~/utils/api-error'
 
 type CheckinChannel = 'qr' | 'name' | 'mobile'
 
+interface QueuedCheckin {
+  id: string
+  registrationCode: string
+  channel: CheckinChannel
+  counterId: string
+  queuedAt: string
+}
+
+const CHECKIN_QUEUE_KEY = 'conference-checkin-offline-queue-v1'
+
 export function useCheckin() {
   const counterId = ref('counter-1')
   const checkinCode = ref('')
@@ -30,10 +40,49 @@ export function useCheckin() {
   })
   const replacing = ref(false)
   const cancelling = ref(false)
+  const queuedCheckins = ref<QueuedCheckin[]>([])
+  const syncingQueue = ref(false)
 
   function clearMessage(): void {
     checkinMessage.value = ''
     checkinMessageType.value = ''
+  }
+
+  function saveQueue(): void {
+    localStorage.setItem(
+      CHECKIN_QUEUE_KEY,
+      JSON.stringify(queuedCheckins.value)
+    )
+  }
+
+  function loadQueue(): void {
+    try {
+      queuedCheckins.value = JSON.parse(
+        localStorage.getItem(CHECKIN_QUEUE_KEY) ?? '[]'
+      ) as QueuedCheckin[]
+    } catch {
+      queuedCheckins.value = []
+    }
+  }
+
+  function queueCheckin(
+    registrationCode: string,
+    channel: CheckinChannel
+  ): void {
+    const duplicate = queuedCheckins.value.some(
+      (item) =>
+        item.registrationCode === registrationCode &&
+        item.counterId === (counterId.value.trim() || 'counter-unknown')
+    )
+    if (duplicate) return
+    queuedCheckins.value.push({
+      id: crypto.randomUUID(),
+      registrationCode,
+      channel,
+      counterId: counterId.value.trim() || 'counter-unknown',
+      queuedAt: new Date().toISOString()
+    })
+    saveQueue()
   }
 
   async function searchAttendees(): Promise<void> {
@@ -94,8 +143,60 @@ export function useCheckin() {
           ? '找不到參加者'
           : readableApiError(error, '報到失敗，請重試')
       checkinMessageType.value = 'error'
+      if (
+        !navigator.onLine ||
+        (!statusCode && !(error as Error)?.message?.includes('401'))
+      ) {
+        queueCheckin(code, channel)
+        checkinMessage.value = '網路中斷，報到已暫存，恢復連線後會自動送出。'
+        checkinMessageType.value = 'duplicate'
+      }
     } finally {
       checkingIn.value = false
+    }
+
+    async function syncQueuedCheckins(): Promise<void> {
+      if (
+        !navigator.onLine ||
+        syncingQueue.value ||
+        !queuedCheckins.value.length
+      ) {
+        return
+      }
+      syncingQueue.value = true
+      const pending = [...queuedCheckins.value]
+      for (const item of pending) {
+        try {
+          const response = await $fetch<{
+            data: { log: { result: string }; attendee: Attendee | null }
+          }>('/api/checkins', {
+            method: 'POST',
+            body: {
+              registrationCode: item.registrationCode,
+              channel: item.channel,
+              counterId: item.counterId
+            }
+          })
+          if (
+            response.data.log.result === 'success' ||
+            response.data.log.result === 'duplicate'
+          ) {
+            queuedCheckins.value = queuedCheckins.value.filter(
+              (queued) => queued.id !== item.id
+            )
+            saveQueue()
+          }
+        } catch {
+          // Keep failed entries for the next online event.
+        }
+      }
+      syncingQueue.value = false
+      checkinMessage.value = queuedCheckins.value.length
+        ? `仍有 ${queuedCheckins.value.length} 筆報到等待同步。`
+        : '離線暫存報到已全部同步。'
+      checkinMessageType.value = queuedCheckins.value.length
+        ? 'duplicate'
+        : 'success'
     }
   }
 
@@ -222,6 +323,10 @@ export function useCheckin() {
     replacementForm,
     replacing,
     cancelling,
+    queuedCheckins,
+    syncingQueue,
+    loadQueue,
+    syncQueuedCheckins,
     searchAttendees,
     submitCheckin,
     registerOnSite,
