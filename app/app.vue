@@ -61,6 +61,14 @@ const checkinMessageType = ref<'success' | 'duplicate' | 'error' | ''>('')
 const qrScanner = shallowRef<Html5Qrcode | null>(null)
 const scanning = ref(false)
 const scannerError = ref('')
+const onSiteForm = reactive({
+  name: '',
+  companyName: '',
+  mobile: '',
+  email: ''
+})
+const registering = ref(false)
+const registeredAttendee = ref<Attendee | null>(null)
 
 const CACHE_KEY = 'conference-checkin-agenda-v1'
 
@@ -141,6 +149,46 @@ async function submitCheckin(
     checkinMessageType.value = 'error'
   } finally {
     checkingIn.value = false
+  }
+}
+
+async function registerOnSite(): Promise<void> {
+  registering.value = true
+  registeredAttendee.value = null
+  checkinMessage.value = ''
+  checkinMessageType.value = ''
+
+  try {
+    const response = await $fetch<{ data: Attendee }>(
+      '/api/attendees/on-site',
+      {
+        method: 'POST',
+        headers: staffHeaders(),
+        body: {
+          name: onSiteForm.name,
+          companyName: onSiteForm.companyName,
+          mobile: onSiteForm.mobile,
+          email: onSiteForm.email || null
+        }
+      }
+    )
+
+    registeredAttendee.value = response.data
+    checkinCode.value = response.data.registrationCode
+    searchQuery.value = response.data.name
+    await submitCheckin(response.data.registrationCode, 'name')
+    Object.assign(onSiteForm, {
+      name: '',
+      companyName: '',
+      mobile: '',
+      email: ''
+    })
+  } catch (error) {
+    checkinMessage.value =
+      error instanceof Error ? error.message : '現場報名失敗，請重試。'
+    checkinMessageType.value = 'error'
+  } finally {
+    registering.value = false
   }
 }
 
@@ -429,6 +477,63 @@ onMounted(loadAgenda)
       <p v-else-if="searchQuery.trim() && !searching" class="empty-search">
         沒有符合的參加者。
       </p>
+
+      <section class="onsite-section">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">找不到報名資料時</p>
+            <h2>現場臨時報名</h2>
+          </div>
+        </div>
+        <form class="onsite-form" @submit.prevent="registerOnSite">
+          <label>
+            姓名
+            <input
+              v-model="onSiteForm.name"
+              type="text"
+              autocomplete="name"
+              required
+            />
+          </label>
+          <label>
+            公司名稱（選填）
+            <input
+              v-model="onSiteForm.companyName"
+              type="text"
+              autocomplete="organization"
+            />
+          </label>
+          <label>
+            手機
+            <input
+              v-model="onSiteForm.mobile"
+              type="tel"
+              inputmode="tel"
+              autocomplete="tel"
+              required
+            />
+          </label>
+          <label>
+            Email（選填）
+            <input
+              v-model="onSiteForm.email"
+              type="email"
+              autocomplete="email"
+            />
+          </label>
+          <button type="submit" :disabled="registering">
+            {{ registering ? '建立中' : '建立並完成報到' }}
+          </button>
+        </form>
+
+        <article v-if="registeredAttendee" class="registration-result">
+          <p class="eyebrow">臨時報名已建立</p>
+          <h3>{{ registeredAttendee.name }}</h3>
+          <p>{{ registeredAttendee.companyName || '未填公司名稱' }}</p>
+          <p>報名編號：{{ registeredAttendee.registrationCode }}</p>
+          <p>QR 內容：{{ registeredAttendee.ticketQrCode }}</p>
+        </article>
+      </section>
     </section>
 
     <section v-else>
@@ -721,6 +826,79 @@ button {
   margin: 14px 0;
   color: #69738a;
   text-align: center;
+}
+
+.onsite-section {
+  margin-top: 28px;
+  padding-top: 22px;
+  border-top: 1px solid #dbe1eb;
+}
+
+.section-heading h2 {
+  margin: 0;
+  font-size: 22px;
+}
+
+.onsite-form {
+  display: grid;
+  gap: 12px;
+  margin-top: 14px;
+  padding: 14px;
+  border: 1px solid #e2e6ed;
+  border-radius: 14px;
+  background: #fff;
+}
+
+.onsite-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: #69738a;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.onsite-form input {
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid #ccd3df;
+  border-radius: 10px;
+  color: #172033;
+  background: #fff;
+  font: inherit;
+  font-size: 16px;
+}
+
+.onsite-form button {
+  min-height: 48px;
+  margin-top: 2px;
+  border: 0;
+  border-radius: 11px;
+  color: #fff;
+  background: #1f6f4a;
+  font-weight: 800;
+}
+
+.onsite-form button:disabled {
+  opacity: 0.55;
+}
+
+.registration-result {
+  margin-top: 12px;
+  padding: 14px;
+  border: 1px solid #acd9bf;
+  border-radius: 14px;
+  color: #155d3b;
+  background: #edf9f2;
+}
+
+.registration-result h3,
+.registration-result p {
+  margin: 0;
+}
+
+.registration-result p:not(:first-child) {
+  margin-top: 6px;
 }
 
 .topbar {
