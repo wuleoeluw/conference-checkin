@@ -5,6 +5,7 @@ import type {
   StreamStatus,
   Venue
 } from '~/types/conference'
+import VenueOccupancy from '~/components/VenueOccupancy.vue'
 
 const props = defineProps<{
   sessions: Session[]
@@ -113,6 +114,8 @@ const updateMessage = computed(() => {
     <div v-if="loading && sessions.length === 0" class="loading-state">
       議程載入中…
     </div>
+
+    <VenueOccupancy v-if="venues.length" :venues="venues" />
 
     <section
       v-for="[date, items] in groupedSessions"
