@@ -129,19 +129,34 @@
 
 ### 系統架構
 
-- 前端：[待補]
-- 後端：[待補]
-- 資料庫：[待補]
-- 部署方式：[待補]
-- 主要資料流：[待補]
+- 前端：Nuxt 3（Vue 3、TypeScript），以行動裝置優先設計。
+- 後端：Nuxt Nitro Server API（同專案提供 REST API 與 SSE）。
+- 資料庫：PostgreSQL（建議搭配 Prisma ORM）。
+- 部署方式：單一服務部署（例如 Vercel / Render / Fly.io），資料庫使用託管 PostgreSQL。
+- 主要資料流：
+  1. 主辦方匯入報名名單（Excel 轉 CSV）至參加者資料表。
+  2. 櫃台掃碼或查詢參加者，呼叫 check-in API 完成報到。
+  3. 工作人員發布場次異動，寫入 session_updates，並透過 SSE 推送給參加者端。
+  4. 參加者端斷線重連後以 `lastEventId` 或 `since` 參數補抓漏失異動，更新最後同步時間。
 
 ### 即時機制
 
-- 選用方式：[WebSocket／SSE／輪詢／其他，待決定]
-- 選擇理由：[待補]
-- 重新連線及補回漏掉異動的方式：[待補]
-- 「最後更新時間」的呈現方式：[待補]
-- 網路不穩時查看議程的處理方式：[待補]
+- 選用方式：SSE（Server-Sent Events）。
+- 選擇理由：
+  - 場次異動屬於「伺服器單向推播」情境，SSE 較 WebSocket 簡單且易維運。
+  - 原生支援自動重連，實作成本低於長輪詢，適合 IT 人力有限情境。
+  - 可配合事件流水號（event id）補回漏訊，符合題目要求。
+- 重新連線及補回漏掉異動的方式：
+  - 每筆異動寫入 `session_updates.id`（遞增）與 `created_at`。
+  - 客戶端保存最後收到的 `lastEventId`。
+  - SSE 重連時帶入 `Last-Event-ID`（或改用 `GET /api/session-updates?since=<id>`）補回漏失異動，再恢復串流。
+- 「最後更新時間」的呈現方式：
+  - 參加者端維護 `lastSyncedAt`，每次收到 SSE 訊息即更新。
+  - UI 顯示格式範例：`最後更新：2026-12-14 19:12:11`。
+- 網路不穩時查看議程的處理方式：
+  - 首次載入成功後，將議程資料快取於 IndexedDB（或 localStorage 作簡化版）。
+  - 弱網或離線時先顯示快取議程，並標示「目前為離線資料」。
+  - 網路恢復後背景同步最新議程與異動。
 
 ## 資料表與 API
 
@@ -149,13 +164,28 @@
 
 | 資料表 | 用途 | 主要欄位 |
 | --- | --- | --- |
-| [待補] | [待補] | [待補] |
+| attendees | 參加者主檔 | id, registration_code, name, company_name, mobile, email, status(registered/cancelled/replaced), ticket_qr_code, checkin_at |
+| attendee_replacements | 記錄同公司更換參加者 | id, original_attendee_id, new_attendee_id, reason, replaced_by_staff_id, replaced_at |
+| checkin_logs | 每次報到請求與結果稽核 | id, attendee_id, channel(qr/name/mobile), result(success/duplicate/not_found), counter_id, operator_id, created_at |
+| venues | 廳別與容量 | id, name, capacity |
+| sessions | 場次主檔 | id, title, speaker_name, venue_id, start_at, end_at, status(scheduled/changed/cancelled) |
+| session_updates | 場次異動事件（SSE來源） | id, session_id, update_type(room_change/time_change/speaker_change/cancelled/notice), payload_json, created_by_staff_id, created_at |
+| staff_users | 後台工作人員帳號 | id, name, role(admin/staff), email, password_hash, is_active |
 
 ### API 清單
 
 | 方法 | 路徑 | 用途 | 權限 |
 | --- | --- | --- | --- |
-| [待補] | [待補] | [待補] | [待補] |
+| POST | /api/import/attendees | 匯入報名名單（CSV） | admin |
+| GET | /api/attendees/search?q= | 依姓名或手機末三碼查詢參加者 | staff |
+| POST | /api/checkins | 報到（防重複） | staff |
+| POST | /api/attendees/on-site | 現場臨時報名 | staff |
+| POST | /api/attendees/:id/replace | 同公司更換參加者 | staff |
+| GET | /api/sessions | 取得議程列表 | public |
+| GET | /api/venues/occupancy | 取得各廳人數狀態（未滿/接近滿場/已滿） | public |
+| POST | /api/session-updates | 發布場次異動 | staff(限定2-3位) |
+| GET | /api/session-updates?since= | 補抓指定 id 之後的異動 | public |
+| GET | /api/session-updates/stream | SSE 即時異動串流 | public |
 
 ## AI 協作紀錄
 
@@ -223,4 +253,15 @@ AI 曾建議詢問是否需要 Email 或 LINE 通知，以及櫃台使用的設�
 ### 啟動方式
 
 ```bash
-[待補]
+pnpm install
+pnpm dev
+```
+
+### 測試方式
+
+```bash
+pnpm test
+# 或僅跑重點測試
+pnpm test -- checkin
+pnpm test -- session-updates
+```

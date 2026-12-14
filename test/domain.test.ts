@@ -1,0 +1,58 @@
+import { beforeEach, describe, expect, it } from 'vitest'
+import {
+  __resetInMemoryDataForTests,
+  checkInByRegistrationCode,
+  createSessionUpdate,
+  listSessionUpdates
+} from '../server/utils/domain'
+
+describe('check-in duplication rules', () => {
+  beforeEach(() => {
+    __resetInMemoryDataForTests()
+  })
+
+  it('accepts first check-in and rejects duplicate check-in', () => {
+    const first = checkInByRegistrationCode({
+      registrationCode: 'REG-2026-001',
+      channel: 'qr',
+      counterId: 'counter-1',
+      operatorId: 'staff-001'
+    })
+    expect(first.log.result).toBe('success')
+    expect(first.attendee?.checkinAt).not.toBeNull()
+
+    const second = checkInByRegistrationCode({
+      registrationCode: 'REG-2026-001',
+      channel: 'qr',
+      counterId: 'counter-2',
+      operatorId: 'staff-002'
+    })
+    expect(second.log.result).toBe('duplicate')
+  })
+})
+
+describe('session update replay', () => {
+  beforeEach(() => {
+    __resetInMemoryDataForTests()
+  })
+
+  it('returns only events newer than the since cursor', () => {
+    const u1 = createSessionUpdate({
+      sessionId: 'sess-001',
+      updateType: 'time_change',
+      payload: { startAt: '2027-03-21T09:30:00+08:00' },
+      staffId: 'staff-001'
+    })
+    const u2 = createSessionUpdate({
+      sessionId: 'sess-002',
+      updateType: 'room_change',
+      payload: { venueId: 'venue-main' },
+      staffId: 'staff-001'
+    })
+
+    expect(u2.id).toBeGreaterThan(u1.id)
+    const updates = listSessionUpdates(u1.id)
+    expect(updates).toHaveLength(1)
+    expect(updates[0].id).toBe(u2.id)
+  })
+})
