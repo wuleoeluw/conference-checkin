@@ -398,11 +398,40 @@ export async function publishSessionUpdate(
 
   await ensureStaffUser(input.staffId)
   return getPrismaClient().$transaction(async (tx) => {
+    const sessionPatch: {
+      status: 'scheduled' | 'changed' | 'cancelled'
+      venueId?: string
+      startAt?: Date
+      endAt?: Date
+      speakerName?: string
+    } = {
+      status: input.updateType === 'cancelled' ? 'cancelled' : 'changed'
+    }
+
+    if (
+      input.updateType === 'room_change' &&
+      typeof input.payload.venueId === 'string'
+    ) {
+      sessionPatch.venueId = input.payload.venueId
+    }
+    if (input.updateType === 'time_change') {
+      if (typeof input.payload.startAt === 'string') {
+        sessionPatch.startAt = new Date(input.payload.startAt)
+      }
+      if (typeof input.payload.endAt === 'string') {
+        sessionPatch.endAt = new Date(input.payload.endAt)
+      }
+    }
+    if (
+      input.updateType === 'speaker_change' &&
+      typeof input.payload.speakerName === 'string'
+    ) {
+      sessionPatch.speakerName = input.payload.speakerName
+    }
+
     const updatedSession = await tx.session.updateMany({
       where: { id: input.sessionId },
-      data: {
-        status: input.updateType === 'cancelled' ? 'cancelled' : 'changed'
-      }
+      data: sessionPatch
     })
     if (updatedSession.count === 0) {
       throw new Error('SESSION_NOT_FOUND')
