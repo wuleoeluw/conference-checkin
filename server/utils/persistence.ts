@@ -11,6 +11,7 @@ import type {
 } from './domain'
 import {
   bulkImportAttendees,
+  cancelAttendee,
   checkInByRegistrationCode,
   createOnSiteAttendee,
   createSessionUpdate,
@@ -232,6 +233,33 @@ export async function importAttendees(
   return attendees
 }
 
+export async function cancelRegisteredAttendee(
+  attendeeId: string
+): Promise<Attendee> {
+  if (!usesPrisma()) {
+    return cancelAttendee(attendeeId)
+  }
+
+  const result = await getPrismaClient().attendee.updateMany({
+    where: { id: attendeeId, status: 'registered', checkinAt: null },
+    data: { status: 'cancelled' }
+  })
+  if (result.count === 1) {
+    return toAttendee(
+      await getPrismaClient().attendee.findUniqueOrThrow({
+        where: { id: attendeeId }
+      })
+    )
+  }
+
+  const attendee = await getPrismaClient().attendee.findUnique({
+    where: { id: attendeeId }
+  })
+  if (!attendee) throw new Error('ATTENDEE_NOT_FOUND')
+  if (attendee.checkinAt) throw new Error('ATTENDEE_ALREADY_CHECKED_IN')
+  throw new Error('ATTENDEE_NOT_CANCELLABLE')
+}
+
 export async function replaceRegisteredAttendee(
   input: ReplaceAttendeeInput
 ): Promise<{
@@ -333,6 +361,30 @@ export async function checkIn(
         log: {
           id: log.id,
           attendeeId: null,
+          channel: log.channel,
+          result: log.result,
+          counterId: log.counterId,
+          operatorId: log.operatorId,
+          createdAt: log.createdAt.toISOString()
+        }
+      }
+    }
+
+    if (attendee.status !== 'registered') {
+      const log = await tx.checkinLog.create({
+        data: {
+          attendeeId: attendee.id,
+          channel: input.channel,
+          result: 'not_found',
+          counterId: input.counterId,
+          operatorId: input.operatorId
+        }
+      })
+      return {
+        attendee: toAttendee(attendee),
+        log: {
+          id: log.id,
+          attendeeId: log.attendeeId,
           channel: log.channel,
           result: log.result,
           counterId: log.counterId,

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import {
   __resetInMemoryDataForTests,
+  cancelAttendee,
   checkInByRegistrationCode,
   createSessionUpdate,
   listSessions,
@@ -102,6 +103,38 @@ describe('attendee replacement', () => {
         staffId: 'staff-001'
       })
     ).toThrow('ATTENDEE_NOT_REPLACEABLE')
+  })
+})
+
+describe('attendee cancellation', () => {
+  beforeEach(() => {
+    __resetInMemoryDataForTests()
+  })
+
+  it('prevents a cancelled attendee from checking in', () => {
+    const cancelled = cancelAttendee('att-001')
+    expect(cancelled.status).toBe('cancelled')
+
+    const result = checkInByRegistrationCode({
+      registrationCode: 'REG-2026-001',
+      channel: 'qr',
+      counterId: 'counter-1',
+      operatorId: 'staff-001'
+    })
+    expect(result.log.result).toBe('not_found')
+    expect(result.attendee?.checkinAt).toBeNull()
+  })
+
+  it('does not cancel an attendee who already checked in', () => {
+    checkInByRegistrationCode({
+      registrationCode: 'REG-2026-001',
+      channel: 'qr',
+      counterId: 'counter-1',
+      operatorId: 'staff-001'
+    })
+    expect(() => cancelAttendee('att-001')).toThrow(
+      'ATTENDEE_ALREADY_CHECKED_IN'
+    )
   })
 })
 

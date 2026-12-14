@@ -261,6 +261,19 @@ export function replaceAttendee(input: ReplacementInput): {
   }
 }
 
+export function cancelAttendee(attendeeId: string): Attendee {
+  const attendee = attendees.get(attendeeId)
+  if (!attendee) throw new Error('ATTENDEE_NOT_FOUND')
+  if (attendee.status !== 'registered') {
+    throw new Error('ATTENDEE_NOT_CANCELLABLE')
+  }
+  if (attendee.checkinAt) {
+    throw new Error('ATTENDEE_ALREADY_CHECKED_IN')
+  }
+  attendee.status = 'cancelled'
+  return { ...attendee }
+}
+
 function writeCheckinLog(
   entry: Omit<CheckinLog, 'id' | 'createdAt'>
 ): CheckinLog {
@@ -305,6 +318,19 @@ export function checkInByRegistrationCode(params: {
         attendeeId: attendee.id,
         channel: params.channel,
         result: 'duplicate',
+        counterId: params.counterId,
+        operatorId: params.operatorId
+      })
+    }
+  }
+
+  if (attendee.status !== 'registered') {
+    return {
+      attendee: { ...attendee },
+      log: writeCheckinLog({
+        attendeeId: attendee.id,
+        channel: params.channel,
+        result: 'not_found',
         counterId: params.counterId,
         operatorId: params.operatorId
       })
