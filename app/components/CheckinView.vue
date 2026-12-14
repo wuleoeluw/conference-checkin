@@ -33,6 +33,7 @@ const replacementForm = reactive({
   reason: ''
 })
 const replacing = ref(false)
+const cancelling = ref(false)
 
 async function searchAttendees(): Promise<void> {
   const query = searchQuery.value.trim()
@@ -189,6 +190,42 @@ async function replaceSelectedAttendee(): Promise<void> {
   }
 }
 
+async function cancelRegistration(attendee: Attendee): Promise<void> {
+  if (!window.confirm(`確認取消 ${attendee.name} 的報名嗎？此操作無法復原。`)) {
+    return
+  }
+
+  cancelling.value = true
+  checkinMessage.value = ''
+  checkinMessageType.value = ''
+  try {
+    const response = await $fetch<{ data: Attendee }>(
+      `/api/attendees/${attendee.id}/cancel`,
+      { method: 'POST' }
+    )
+    searchResults.value = [response.data]
+    ticketAttendee.value = null
+    checkinMessage.value = `${response.data.name} 的報名已取消`
+    checkinMessageType.value = 'success'
+  } catch (error) {
+    const fetchMessage =
+      typeof error === 'object' &&
+      error !== null &&
+      'data' in error &&
+      typeof error.data === 'object' &&
+      error.data !== null &&
+      'statusMessage' in error.data
+        ? String(error.data.statusMessage)
+        : null
+    checkinMessage.value =
+      fetchMessage ||
+      (error instanceof Error ? error.message : '取消報名失敗，請重試。')
+    checkinMessageType.value = 'error'
+  } finally {
+    cancelling.value = false
+  }
+}
+
 async function stopScanner(): Promise<void> {
   if (!qrScanner.value) return
   try {
@@ -340,6 +377,18 @@ onBeforeUnmount(stopScanner)
             @click="beginReplacement(attendee)"
           >
             更換人員
+          </button>
+          <button
+            type="button"
+            class="danger-action"
+            :disabled="
+              cancelling ||
+              attendee.status !== 'registered' ||
+              attendee.checkinAt !== null
+            "
+            @click="cancelRegistration(attendee)"
+          >
+            取消報名
           </button>
           <button
             type="button"
@@ -632,6 +681,11 @@ button:disabled {
 .secondary-action {
   color: #24324a !important;
   background: #edf1f7 !important;
+}
+
+.danger-action {
+  color: #8f1d2c !important;
+  background: #ffe2e5 !important;
 }
 
 .empty-search {
