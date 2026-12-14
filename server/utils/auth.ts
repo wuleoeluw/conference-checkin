@@ -1,7 +1,11 @@
 import type { H3Event } from 'h3'
 import { createError, getHeader } from 'h3'
 
-const SESSION_UPDATE_ALLOWED_STAFF_IDS = new Set(['staff-001', 'staff-002', 'staff-003'])
+const SESSION_UPDATE_ALLOWED_STAFF_IDS = new Set([
+  'staff-001',
+  'staff-002',
+  'staff-003'
+])
 
 export interface AuthStaff {
   id: string

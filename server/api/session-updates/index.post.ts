@@ -4,7 +4,8 @@ import { createSessionUpdate } from '../../utils/domain'
 
 interface SessionUpdateBody {
   sessionId?: string
-  updateType?: 'room_change' | 'time_change' | 'speaker_change' | 'cancelled' | 'notice'
+  updateType?:
+    'room_change' | 'time_change' | 'speaker_change' | 'cancelled' | 'notice'
   payload?: Record<string, unknown>
 }
 

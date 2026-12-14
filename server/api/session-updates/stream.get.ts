@@ -3,7 +3,10 @@ import { listSessionUpdates, subscribeSessionUpdates } from '../../utils/domain'
 
 export default defineEventHandler(async (event) => {
   const stream = createEventStream(event)
-  const lastEventId = Number.parseInt(getHeader(event, 'last-event-id') || '0', 10)
+  const lastEventId = Number.parseInt(
+    getHeader(event, 'last-event-id') || '0',
+    10
+  )
   const since = Number.isNaN(lastEventId) || lastEventId < 0 ? 0 : lastEventId
 
   const missedUpdates = listSessionUpdates(since)

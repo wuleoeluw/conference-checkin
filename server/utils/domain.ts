@@ -6,11 +6,7 @@ export type CheckinChannel = 'qr' | 'name' | 'mobile'
 export type CheckinResult = 'success' | 'duplicate' | 'not_found'
 export type SessionStatus = 'scheduled' | 'changed' | 'cancelled'
 export type SessionUpdateType =
-  | 'room_change'
-  | 'time_change'
-  | 'speaker_change'
-  | 'cancelled'
-  | 'notice'
+  'room_change' | 'time_change' | 'speaker_change' | 'cancelled' | 'notice'
 
 export interface Attendee {
   id: string
@@ -178,10 +174,13 @@ export function listSessions(): Session[] {
   return sessions
 }
 
-export function listVenueOccupancy(): Array<Venue & { status: 'available' | 'near_full' | 'full' }> {
+export function listVenueOccupancy(): Array<
+  Venue & { status: 'available' | 'near_full' | 'full' }
+> {
   return venues.map((venue) => {
     const ratio = venue.capacity === 0 ? 0 : venue.occupied / venue.capacity
-    const status = ratio >= 1 ? 'full' : ratio >= 0.85 ? 'near_full' : 'available'
+    const status =
+      ratio >= 1 ? 'full' : ratio >= 0.85 ? 'near_full' : 'available'
     return { ...venue, status }
   })
 }
@@ -198,11 +197,15 @@ export function searchAttendees(query: string): Attendee[] {
     const mobileMatched = byMobileTail
       ? attendee.mobile.endsWith(normalized)
       : attendee.mobile.includes(normalized)
-    return nameMatched || mobileMatched || attendee.registrationCode === normalized
+    return (
+      nameMatched || mobileMatched || attendee.registrationCode === normalized
+    )
   })
 }
 
-export function createOnSiteAttendee(input: CreateOnSiteAttendeeInput): Attendee {
+export function createOnSiteAttendee(
+  input: CreateOnSiteAttendeeInput
+): Attendee {
   const id = nextAttendeeId()
   const registrationCode = nextRegistrationCode()
   const attendee: Attendee = {
@@ -255,7 +258,9 @@ export function replaceAttendee(input: ReplacementInput): {
   }
 }
 
-function writeCheckinLog(entry: Omit<CheckinLog, 'id' | 'createdAt'>): CheckinLog {
+function writeCheckinLog(
+  entry: Omit<CheckinLog, 'id' | 'createdAt'>
+): CheckinLog {
   const log: CheckinLog = {
     id: randomUUID(),
     createdAt: nowIso(),
@@ -270,9 +275,11 @@ export function checkInByRegistrationCode(params: {
   channel: CheckinChannel
   counterId: string
   operatorId: string
-}): { attendee: Attendee | null, log: CheckinLog } {
+}): { attendee: Attendee | null; log: CheckinLog } {
   const attendee = Array.from(attendees.values()).find(
-    (item) => item.registrationCode === params.registrationCode || item.ticketQrCode === params.registrationCode
+    (item) =>
+      item.registrationCode === params.registrationCode ||
+      item.ticketQrCode === params.registrationCode
   )
 
   if (!attendee) {
@@ -318,7 +325,9 @@ export function listSessionUpdates(since: number): SessionUpdate[] {
   return sessionUpdates.filter((update) => update.id > since)
 }
 
-export function createSessionUpdate(input: CreateSessionUpdateInput): SessionUpdate {
+export function createSessionUpdate(
+  input: CreateSessionUpdateInput
+): SessionUpdate {
   const update: SessionUpdate = {
     id: ++sessionUpdateSequence,
     sessionId: input.sessionId,
@@ -329,21 +338,28 @@ export function createSessionUpdate(input: CreateSessionUpdateInput): SessionUpd
   }
   sessionUpdates.push(update)
 
-  const relatedSession = sessions.find((session) => session.id === input.sessionId)
+  const relatedSession = sessions.find(
+    (session) => session.id === input.sessionId
+  )
   if (relatedSession) {
-    relatedSession.status = input.updateType === 'cancelled' ? 'cancelled' : 'changed'
+    relatedSession.status =
+      input.updateType === 'cancelled' ? 'cancelled' : 'changed'
   }
 
   updateBus.emit('session_update', update)
   return update
 }
 
-export function subscribeSessionUpdates(listener: (update: SessionUpdate) => void): () => void {
+export function subscribeSessionUpdates(
+  listener: (update: SessionUpdate) => void
+): () => void {
   updateBus.on('session_update', listener)
   return () => updateBus.off('session_update', listener)
 }
 
-export function bulkImportAttendees(records: CreateOnSiteAttendeeInput[]): Attendee[] {
+export function bulkImportAttendees(
+  records: CreateOnSiteAttendeeInput[]
+): Attendee[] {
   return records.map((record) => createOnSiteAttendee(record))
 }
 

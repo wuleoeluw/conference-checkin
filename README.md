@@ -162,30 +162,30 @@
 
 ### 資料表設計
 
-| 資料表 | 用途 | 主要欄位 |
-| --- | --- | --- |
-| attendees | 參加者主檔 | id, registration_code, name, company_name, mobile, email, status(registered/cancelled/replaced), ticket_qr_code, checkin_at |
-| attendee_replacements | 記錄同公司更換參加者 | id, original_attendee_id, new_attendee_id, reason, replaced_by_staff_id, replaced_at |
-| checkin_logs | 每次報到請求與結果稽核 | id, attendee_id, channel(qr/name/mobile), result(success/duplicate/not_found), counter_id, operator_id, created_at |
-| venues | 廳別與容量 | id, name, capacity |
-| sessions | 場次主檔 | id, title, speaker_name, venue_id, start_at, end_at, status(scheduled/changed/cancelled) |
-| session_updates | 場次異動事件（SSE來源） | id, session_id, update_type(room_change/time_change/speaker_change/cancelled/notice), payload_json, created_by_staff_id, created_at |
-| staff_users | 後台工作人員帳號 | id, name, role(admin/staff), email, password_hash, is_active |
+| 資料表                | 用途                    | 主要欄位                                                                                                                            |
+| --------------------- | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| attendees             | 參加者主檔              | id, registration_code, name, company_name, mobile, email, status(registered/cancelled/replaced), ticket_qr_code, checkin_at         |
+| attendee_replacements | 記錄同公司更換參加者    | id, original_attendee_id, new_attendee_id, reason, replaced_by_staff_id, replaced_at                                                |
+| checkin_logs          | 每次報到請求與結果稽核  | id, attendee_id, channel(qr/name/mobile), result(success/duplicate/not_found), counter_id, operator_id, created_at                  |
+| venues                | 廳別與容量              | id, name, capacity                                                                                                                  |
+| sessions              | 場次主檔                | id, title, speaker_name, venue_id, start_at, end_at, status(scheduled/changed/cancelled)                                            |
+| session_updates       | 場次異動事件（SSE來源） | id, session_id, update_type(room_change/time_change/speaker_change/cancelled/notice), payload_json, created_by_staff_id, created_at |
+| staff_users           | 後台工作人員帳號        | id, name, role(admin/staff), email, password_hash, is_active                                                                        |
 
 ### API 清單
 
-| 方法 | 路徑 | 用途 | 權限 |
-| --- | --- | --- | --- |
-| POST | /api/import/attendees | 匯入報名名單（CSV） | admin |
-| GET | /api/attendees/search?q= | 依姓名或手機末三碼查詢參加者 | staff |
-| POST | /api/checkins | 報到（防重複） | staff |
-| POST | /api/attendees/on-site | 現場臨時報名 | staff |
-| POST | /api/attendees/:id/replace | 同公司更換參加者 | staff |
-| GET | /api/sessions | 取得議程列表 | public |
-| GET | /api/venues/occupancy | 取得各廳人數狀態（未滿/接近滿場/已滿） | public |
-| POST | /api/session-updates | 發布場次異動 | staff(限定2-3位) |
-| GET | /api/session-updates?since= | 補抓指定 id 之後的異動 | public |
-| GET | /api/session-updates/stream | SSE 即時異動串流 | public |
+| 方法 | 路徑                        | 用途                                   | 權限             |
+| ---- | --------------------------- | -------------------------------------- | ---------------- |
+| POST | /api/import/attendees       | 匯入報名名單（CSV）                    | admin            |
+| GET  | /api/attendees/search?q=    | 依姓名或手機末三碼查詢參加者           | staff            |
+| POST | /api/checkins               | 報到（防重複）                         | staff            |
+| POST | /api/attendees/on-site      | 現場臨時報名                           | staff            |
+| POST | /api/attendees/:id/replace  | 同公司更換參加者                       | staff            |
+| GET  | /api/sessions               | 取得議程列表                           | public           |
+| GET  | /api/venues/occupancy       | 取得各廳人數狀態（未滿/接近滿場/已滿） | public           |
+| POST | /api/session-updates        | 發布場次異動                           | staff(限定2-3位) |
+| GET  | /api/session-updates?since= | 補抓指定 id 之後的異動                 | public           |
+| GET  | /api/session-updates/stream | SSE 即時異動串流                       | public           |
 
 ## AI 協作紀錄
 
@@ -240,13 +240,13 @@ AI 曾建議詢問是否需要 Email 或 LINE 通知，以及櫃台使用的設�
 
 ## 實際花費時間
 
-| 項目 | 花費時間 |
-| --- | --- |
-| 需求釐清與規劃 | [待填] |
-| 設計與實作 | [待填] |
-| 測試與修正 | [待填] |
-| 文件與部署 | [待填] |
-| **總計** | **[待填]** |
+| 項目           | 花費時間   |
+| -------------- | ---------- |
+| 需求釐清與規劃 | [待填]     |
+| 設計與實作     | [待填]     |
+| 測試與修正     | [待填]     |
+| 文件與部署     | [待填]     |
+| **總計**       | **[待填]** |
 
 ## 本機啟動與測試
 
@@ -265,3 +265,22 @@ pnpm test
 pnpm test -- checkin
 pnpm test -- session-updates
 ```
+
+### 程式碼品質檢查
+
+```bash
+pnpm format:check
+pnpm lint
+pnpm test
+pnpm build
+```
+
+### Git Hook（Husky + lint-staged）
+
+- `pre-commit` 會自動執行 `pnpm lint-staged`。
+- staged 檔案會先跑 Prettier，再跑 ESLint（含自動修正）。
+
+### CI
+
+- 已在 [ci.yml](/Users/leo/Repos/conference-checkin/.github/workflows/ci.yml) 啟用 GitHub Actions。
+- 在 push / pull request 時會執行：format check、lint、test、build。

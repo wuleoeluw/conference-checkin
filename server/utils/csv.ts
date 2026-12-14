@@ -35,7 +35,7 @@ export function parseAttendeesCsv(csvText: string): CsvAttendeeRecord[] {
       name: values[nameIndex],
       companyName: values[companyIndex],
       mobile: values[mobileIndex],
-      email: emailIndex >= 0 ? (values[emailIndex] || null) : null
+      email: emailIndex >= 0 ? values[emailIndex] || null : null
     }
 
     if (!record.name || !record.companyName || !record.mobile) {

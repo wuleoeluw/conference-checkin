@@ -19,7 +19,11 @@ export default defineEventHandler(async (event) => {
     })
   }
 
-  if (body.channel !== 'qr' && body.channel !== 'name' && body.channel !== 'mobile') {
+  if (
+    body.channel !== 'qr' &&
+    body.channel !== 'name' &&
+    body.channel !== 'mobile'
+  ) {
     throw createError({
       statusCode: 400,
       statusMessage: 'channel must be one of qr, name, mobile.'
