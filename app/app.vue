@@ -47,7 +47,7 @@ interface SessionUpdate {
   createdAt: string
 }
 
-type ViewMode = 'agenda' | 'checkin'
+type ViewMode = 'agenda' | 'checkin' | 'updates'
 type CheckinChannel = 'qr' | 'name' | 'mobile'
 
 const sessions = ref<Session[]>([])
@@ -93,6 +93,18 @@ const streamStatus = ref<'connecting' | 'connected' | 'reconnecting'>(
 )
 const lastEventId = ref(0)
 const latestUpdate = ref<SessionUpdate | null>(null)
+const updateForm = reactive({
+  sessionId: '',
+  updateType: 'room_change' as SessionUpdate['updateType'],
+  venueId: '',
+  startAt: '',
+  endAt: '',
+  speakerName: '',
+  message: ''
+})
+const publishing = ref(false)
+const publishMessage = ref('')
+const publishMessageType = ref<'success' | 'error' | ''>('')
 
 const CACHE_KEY = 'conference-checkin-agenda-v1'
 const UPDATE_CURSOR_KEY = 'conference-checkin-update-cursor-v1'
@@ -101,6 +113,68 @@ function staffHeaders(): Record<string, string> {
   return {
     'x-staff-id': staffId.value.trim(),
     'x-staff-role': staffRole.value
+  }
+}
+
+watch(
+  sessions,
+  (items) => {
+    if (!updateForm.sessionId && items[0]) {
+      updateForm.sessionId = items[0].id
+    }
+  },
+  { immediate: true }
+)
+
+function payloadForUpdate(): Record<string, unknown> {
+  switch (updateForm.updateType) {
+    case 'room_change':
+      return { venueId: updateForm.venueId }
+    case 'time_change':
+      return {
+        startAt: updateForm.startAt
+          ? new Date(updateForm.startAt).toISOString()
+          : undefined,
+        endAt: updateForm.endAt
+          ? new Date(updateForm.endAt).toISOString()
+          : undefined
+      }
+    case 'speaker_change':
+      return { speakerName: updateForm.speakerName.trim() }
+    case 'notice':
+      return { message: updateForm.message.trim() }
+    default:
+      return {}
+  }
+}
+
+async function publishUpdate(): Promise<void> {
+  publishing.value = true
+  publishMessage.value = ''
+  publishMessageType.value = ''
+
+  try {
+    const response = await $fetch<{ data: SessionUpdate }>(
+      '/api/session-updates',
+      {
+        method: 'POST',
+        headers: staffHeaders(),
+        body: {
+          sessionId: updateForm.sessionId,
+          updateType: updateForm.updateType,
+          payload: payloadForUpdate()
+        }
+      }
+    )
+    applySessionUpdate(response.data)
+    publishMessage.value = '場次異動已發布，參加者端將即時收到。'
+    publishMessageType.value = 'success'
+  } catch (error) {
+    publishMessage.value =
+      error instanceof Error ? error.message : '發布異動失敗，請重試。'
+    publishMessageType.value = 'error'
+  } finally {
+    publishing.value = false
   }
 }
 
@@ -534,6 +608,13 @@ onBeforeUnmount(() => {
       >
         櫃台報到
       </button>
+      <button
+        type="button"
+        :class="{ active: viewMode === 'updates' }"
+        @click="viewMode = 'updates'"
+      >
+        發布異動
+      </button>
     </nav>
 
     <section v-if="viewMode === 'checkin'" class="checkin-panel">
@@ -778,6 +859,102 @@ onBeforeUnmount(() => {
       </section>
     </section>
 
+    <section v-else-if="viewMode === 'updates'" class="update-panel">
+      <header class="topbar">
+        <div>
+          <p class="eyebrow">指定工作人員</p>
+          <h1>發布場次異動</h1>
+        </div>
+      </header>
+
+      <div class="staff-settings">
+        <label>
+          工作人員編號
+          <input v-model="staffId" type="text" autocomplete="off" />
+        </label>
+        <label>
+          權限
+          <select v-model="staffRole">
+            <option value="staff">staff</option>
+            <option value="admin">admin</option>
+          </select>
+        </label>
+      </div>
+
+      <form class="update-form" @submit.prevent="publishUpdate">
+        <label>
+          場次
+          <select v-model="updateForm.sessionId" required>
+            <option
+              v-for="session in sessions"
+              :key="session.id"
+              :value="session.id"
+            >
+              {{ formatTime(session.startAt) }} · {{ session.title }}
+            </option>
+          </select>
+        </label>
+        <label>
+          異動類型
+          <select v-model="updateForm.updateType">
+            <option value="room_change">換廳</option>
+            <option value="time_change">時間調整</option>
+            <option value="speaker_change">講者更換</option>
+            <option value="cancelled">場次取消</option>
+            <option value="notice">一般公告</option>
+          </select>
+        </label>
+
+        <label v-if="updateForm.updateType === 'room_change'">
+          新廳別
+          <select v-model="updateForm.venueId" required>
+            <option value="" disabled>請選擇廳別</option>
+            <option v-for="venue in venues" :key="venue.id" :value="venue.id">
+              {{ venue.name }}（容量 {{ venue.capacity }}）
+            </option>
+          </select>
+        </label>
+        <template v-else-if="updateForm.updateType === 'time_change'">
+          <label>
+            新開始時間
+            <input
+              v-model="updateForm.startAt"
+              type="datetime-local"
+              required
+            />
+          </label>
+          <label>
+            新結束時間
+            <input v-model="updateForm.endAt" type="datetime-local" required />
+          </label>
+        </template>
+        <label v-else-if="updateForm.updateType === 'speaker_change'">
+          新講者姓名
+          <input v-model="updateForm.speakerName" type="text" required />
+        </label>
+        <label v-else-if="updateForm.updateType === 'notice'">
+          公告內容
+          <textarea v-model="updateForm.message" rows="4" required />
+        </label>
+        <p v-else class="cancel-warning">
+          確認後場次會標示為已取消，參加者將立即收到通知。
+        </p>
+
+        <button type="submit" :disabled="publishing || !sessions.length">
+          {{ publishing ? '發布中' : '確認發布' }}
+        </button>
+      </form>
+
+      <p
+        v-if="publishMessage"
+        class="checkin-message"
+        :class="publishMessageType"
+        role="status"
+      >
+        {{ publishMessage }}
+      </p>
+    </section>
+
     <section v-else>
       <header class="topbar">
         <div>
@@ -910,7 +1087,7 @@ button {
 
 .view-switcher {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, 1fr);
   gap: 6px;
   margin-bottom: 18px;
   padding: 4px;
@@ -935,6 +1112,68 @@ button {
 
 .checkin-panel {
   min-height: 70vh;
+}
+
+.update-panel {
+  min-height: 70vh;
+}
+
+.update-form {
+  display: grid;
+  gap: 12px;
+  margin-top: 14px;
+  padding: 14px;
+  border: 1px solid #e2e6ed;
+  border-radius: 14px;
+  background: #fff;
+}
+
+.update-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: #69738a;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.update-form input,
+.update-form select,
+.update-form textarea {
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid #ccd3df;
+  border-radius: 10px;
+  color: #172033;
+  background: #fff;
+  font: inherit;
+  font-size: 16px;
+}
+
+.update-form textarea {
+  min-height: 96px;
+  resize: vertical;
+}
+
+.update-form button {
+  min-height: 48px;
+  border: 0;
+  border-radius: 11px;
+  color: #fff;
+  background: #1f6f4a;
+  font-weight: 800;
+}
+
+.update-form button:disabled {
+  opacity: 0.55;
+}
+
+.cancel-warning {
+  margin: 0;
+  padding: 12px;
+  border-radius: 10px;
+  color: #8f1d2c;
+  background: #ffe2e5;
 }
 
 .staff-settings {
