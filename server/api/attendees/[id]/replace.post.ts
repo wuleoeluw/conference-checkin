@@ -47,6 +47,15 @@ export default defineEventHandler(async (event) => {
         statusMessage: 'Attendee not found.'
       })
     }
+    if (
+      error instanceof Error &&
+      error.message === 'ATTENDEE_NOT_REPLACEABLE'
+    ) {
+      throw createError({
+        statusCode: 409,
+        statusMessage: 'Attendee has already been cancelled or replaced.'
+      })
+    }
 
     throw error
   }
