@@ -77,20 +77,20 @@ export function useAgenda() {
       }
     }
 
-    function applyVenueUpdate(update: VenueOccupancyUpdate): void {
-      const index = venues.value.findIndex(
-        (venue) => venue.id === update.venue.id
-      )
-      if (index >= 0) venues.value.splice(index, 1, update.venue)
-      else venues.value.push(update.venue)
-      syncedAt.value = update.updatedAt
-      persistAgenda()
-    }
-
     lastEventId.value = update.id
     latestUpdate.value = update
     syncedAt.value = new Date().toISOString()
     localStorage.setItem(UPDATE_CURSOR_KEY, String(update.id))
+    persistAgenda()
+  }
+
+  function applyVenueUpdate(update: VenueOccupancyUpdate): void {
+    const index = venues.value.findIndex(
+      (venue) => venue.id === update.venue.id
+    )
+    if (index >= 0) venues.value.splice(index, 1, update.venue)
+    else venues.value.push(update.venue)
+    syncedAt.value = update.updatedAt
     persistAgenda()
   }
 
