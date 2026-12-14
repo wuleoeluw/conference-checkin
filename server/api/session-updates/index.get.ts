@@ -1,5 +1,5 @@
 import { createError, getQuery } from 'h3'
-import { listSessionUpdates } from '../../utils/domain'
+import { getSessionUpdates } from '../../utils/persistence'
 
 export default defineEventHandler(async (event) => {
   const rawSince = getQuery(event).since
@@ -12,6 +12,6 @@ export default defineEventHandler(async (event) => {
   }
 
   return {
-    data: listSessionUpdates(since)
+    data: await getSessionUpdates(since)
   }
 })

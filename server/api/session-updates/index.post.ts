@@ -1,6 +1,6 @@
 import { createError, readBody } from 'h3'
 import { requireSessionUpdatePublisher } from '../../utils/auth'
-import { createSessionUpdate } from '../../utils/domain'
+import { publishSessionUpdate } from '../../utils/persistence'
 
 interface SessionUpdateBody {
   sessionId?: string
@@ -20,12 +20,23 @@ export default defineEventHandler(async (event) => {
     })
   }
 
-  const update = createSessionUpdate({
-    sessionId: body.sessionId.trim(),
-    updateType: body.updateType,
-    payload: body.payload || {},
-    staffId: staff.id
-  })
+  let update
+  try {
+    update = await publishSessionUpdate({
+      sessionId: body.sessionId.trim(),
+      updateType: body.updateType,
+      payload: body.payload || {},
+      staffId: staff.id
+    })
+  } catch (error) {
+    if (error instanceof Error && error.message === 'SESSION_NOT_FOUND') {
+      throw createError({
+        statusCode: 404,
+        statusMessage: 'Session not found.'
+      })
+    }
+    throw error
+  }
 
   return {
     data: update

@@ -1,6 +1,6 @@
 import { createError, getRouterParam, readBody } from 'h3'
 import { requireStaff } from '../../../utils/auth'
-import { replaceAttendee } from '../../../utils/domain'
+import { replaceRegisteredAttendee } from '../../../utils/persistence'
 
 interface ReplaceAttendeeBody {
   name?: string
@@ -28,7 +28,7 @@ export default defineEventHandler(async (event) => {
   }
 
   try {
-    const result = replaceAttendee({
+    const result = await replaceRegisteredAttendee({
       originalAttendeeId: attendeeId,
       name: body.name,
       mobile: body.mobile,

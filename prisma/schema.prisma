@@ -1,0 +1,155 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("POSTGRES_PRISMA_URL")
+  directUrl = env("POSTGRES_URL_NON_POOLING")
+}
+
+enum AttendeeStatus {
+  registered
+  cancelled
+  replaced
+}
+
+enum CheckinChannel {
+  qr
+  name
+  mobile
+}
+
+enum CheckinResult {
+  success
+  duplicate
+  not_found
+}
+
+enum SessionStatus {
+  scheduled
+  changed
+  cancelled
+}
+
+enum SessionUpdateType {
+  room_change
+  time_change
+  speaker_change
+  cancelled
+  notice
+}
+
+enum StaffRole {
+  admin
+  staff
+}
+
+model Attendee {
+  id                 String               @id @default(uuid())
+  registrationCode   String               @unique @map("registration_code")
+  name               String
+  companyName        String               @map("company_name")
+  mobile             String
+  email              String?
+  status             AttendeeStatus       @default(registered)
+  ticketQrCode       String               @unique @map("ticket_qr_code")
+  checkinAt          DateTime?            @map("checkin_at")
+  createdAt          DateTime             @default(now()) @map("created_at")
+  updatedAt          DateTime             @updatedAt @map("updated_at")
+  checkinLogs        CheckinLog[]
+  originalReplacedBy AttendeeReplacement? @relation("original_attendee")
+  replacementOf      AttendeeReplacement? @relation("new_attendee")
+
+  @@index([name])
+  @@index([mobile])
+  @@map("attendees")
+}
+
+model AttendeeReplacement {
+  id                 String    @id @default(uuid())
+  originalAttendee   Attendee  @relation("original_attendee", fields: [originalAttendeeId], references: [id])
+  originalAttendeeId String    @unique @map("original_attendee_id")
+  newAttendee        Attendee  @relation("new_attendee", fields: [newAttendeeId], references: [id])
+  newAttendeeId      String    @unique @map("new_attendee_id")
+  reason             String?
+  replacedByStaffId  String    @map("replaced_by_staff_id")
+  replacedByStaff    StaffUser @relation(fields: [replacedByStaffId], references: [id])
+  replacedAt         DateTime  @default(now()) @map("replaced_at")
+
+  @@map("attendee_replacements")
+}
+
+model CheckinLog {
+  id         String         @id @default(uuid())
+  attendeeId String?        @map("attendee_id")
+  attendee   Attendee?      @relation(fields: [attendeeId], references: [id])
+  channel    CheckinChannel
+  result     CheckinResult
+  counterId  String         @map("counter_id")
+  operatorId String         @map("operator_id")
+  operator   StaffUser      @relation(fields: [operatorId], references: [id])
+  createdAt  DateTime       @default(now()) @map("created_at")
+
+  @@index([attendeeId, createdAt])
+  @@map("checkin_logs")
+}
+
+model Venue {
+  id        String    @id @default(uuid())
+  name      String
+  capacity  Int
+  occupied  Int       @default(0)
+  sessions  Session[]
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+
+  @@map("venues")
+}
+
+model Session {
+  id          String          @id @default(uuid())
+  title       String
+  speakerName String          @map("speaker_name")
+  venueId     String          @map("venue_id")
+  venue       Venue           @relation(fields: [venueId], references: [id])
+  startAt     DateTime        @map("start_at")
+  endAt       DateTime        @map("end_at")
+  status      SessionStatus   @default(scheduled)
+  updates     SessionUpdate[]
+  createdAt   DateTime        @default(now()) @map("created_at")
+  updatedAt   DateTime        @updatedAt @map("updated_at")
+
+  @@index([startAt])
+  @@map("sessions")
+}
+
+model SessionUpdate {
+  id               Int               @id @default(autoincrement())
+  sessionId        String            @map("session_id")
+  session          Session           @relation(fields: [sessionId], references: [id])
+  updateType       SessionUpdateType @map("update_type")
+  payloadJson      Json              @map("payload_json")
+  createdByStaffId String            @map("created_by_staff_id")
+  createdByStaff   StaffUser         @relation(fields: [createdByStaffId], references: [id])
+  createdAt        DateTime          @default(now()) @map("created_at")
+
+  @@index([id, createdAt])
+  @@map("session_updates")
+}
+
+model StaffUser {
+  id                   String                @id @default(uuid())
+  name                 String
+  role                 StaffRole             @default(staff)
+  email                String                @unique
+  passwordHash         String                @map("password_hash")
+  isActive             Boolean               @default(true) @map("is_active")
+  createdAt            DateTime              @default(now()) @map("created_at")
+  updatedAt            DateTime              @updatedAt @map("updated_at")
+  checkinLogs          CheckinLog[]
+  sessionUpdates       SessionUpdate[]
+  attendeeReplacements AttendeeReplacement[]
+
+  @@map("staff_users")
+}

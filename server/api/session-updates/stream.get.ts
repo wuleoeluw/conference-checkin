@@ -1,5 +1,7 @@
 import { createEventStream, getHeader } from 'h3'
-import { listSessionUpdates, subscribeSessionUpdates } from '../../utils/domain'
+import { subscribeSessionUpdates } from '../../utils/domain'
+import { getSessionUpdates } from '../../utils/persistence'
+import { usesPrisma } from '../../utils/prisma'
 
 export default defineEventHandler(async (event) => {
   const stream = createEventStream(event)
@@ -7,24 +9,51 @@ export default defineEventHandler(async (event) => {
     getHeader(event, 'last-event-id') || '0',
     10
   )
-  const since = Number.isNaN(lastEventId) || lastEventId < 0 ? 0 : lastEventId
+  let cursor = Number.isNaN(lastEventId) || lastEventId < 0 ? 0 : lastEventId
 
-  const missedUpdates = listSessionUpdates(since)
+  const unsubscribe = usesPrisma()
+    ? () => {}
+    : subscribeSessionUpdates(async (update) => {
+        if (update.id <= cursor) return
+        await stream.push({
+          id: String(update.id),
+          event: 'session_update',
+          data: JSON.stringify(update)
+        })
+        cursor = update.id
+      })
+
+  const missedUpdates = await getSessionUpdates(cursor)
   for (const update of missedUpdates) {
+    if (update.id <= cursor) continue
     await stream.push({
       id: String(update.id),
       event: 'session_update',
       data: JSON.stringify(update)
     })
+    cursor = update.id
   }
 
-  const unsubscribe = subscribeSessionUpdates(async (update) => {
-    await stream.push({
-      id: String(update.id),
-      event: 'session_update',
-      data: JSON.stringify(update)
-    })
-  })
+  let polling = false
+  const pollTimer = usesPrisma()
+    ? setInterval(async () => {
+        if (polling) return
+        polling = true
+        try {
+          const updates = await getSessionUpdates(cursor)
+          for (const update of updates) {
+            await stream.push({
+              id: String(update.id),
+              event: 'session_update',
+              data: JSON.stringify(update)
+            })
+            cursor = update.id
+          }
+        } finally {
+          polling = false
+        }
+      }, 2000)
+    : undefined
 
   const heartbeatTimer = setInterval(async () => {
     await stream.push({
@@ -34,6 +63,7 @@ export default defineEventHandler(async (event) => {
   }, 15000)
 
   event.node.req.on('close', async () => {
+    if (pollTimer) clearInterval(pollTimer)
     clearInterval(heartbeatTimer)
     unsubscribe()
     await stream.close()

@@ -1,7 +1,7 @@
 import { createError, getQuery } from 'h3'
-import { searchAttendees } from '../../utils/domain'
+import { findAttendees } from '../../utils/persistence'
 
-export default defineEventHandler((event) => {
+export default defineEventHandler(async (event) => {
   const query = getQuery(event).q
   if (typeof query !== 'string' || query.trim().length === 0) {
     throw createError({
@@ -11,6 +11,6 @@ export default defineEventHandler((event) => {
   }
 
   return {
-    data: searchAttendees(query)
+    data: await findAttendees(query)
   }
 })

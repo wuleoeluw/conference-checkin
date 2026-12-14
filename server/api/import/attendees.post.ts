@@ -1,7 +1,7 @@
 import { createError, readBody } from 'h3'
 import { requireStaff } from '../../utils/auth'
 import { parseAttendeesCsv } from '../../utils/csv'
-import { bulkImportAttendees } from '../../utils/domain'
+import { importAttendees } from '../../utils/persistence'
 
 interface ImportAttendeesBody {
   csv?: string
@@ -38,7 +38,7 @@ export default defineEventHandler(async (event) => {
     throw error
   }
 
-  const imported = bulkImportAttendees(records)
+  const imported = await importAttendees(records)
   return {
     data: imported,
     count: imported.length

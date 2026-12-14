@@ -1,6 +1,6 @@
 import { createError, readBody } from 'h3'
 import { requireStaff } from '../../utils/auth'
-import { createOnSiteAttendee } from '../../utils/domain'
+import { registerOnSiteAttendee } from '../../utils/persistence'
 
 interface OnSiteAttendeeBody {
   name?: string
@@ -24,7 +24,7 @@ export default defineEventHandler(async (event) => {
     })
   }
 
-  const attendee = createOnSiteAttendee({
+  const attendee = await registerOnSiteAttendee({
     name: body.name,
     companyName: body.companyName,
     mobile: body.mobile,

@@ -1,6 +1,6 @@
 # conference-checkin
 
-> **可操作網址：**待部署後補上
+> **可操作網址：**https://conference-checkin-rho.vercel.app
 
 ## 目錄
 
@@ -256,6 +256,37 @@ AI 曾建議詢問是否需要 Email 或 LINE 通知，以及櫃台使用的設�
 pnpm install
 pnpm dev
 ```
+
+預設使用記憶體資料，適合先在本機驗證 API。若要啟用 PostgreSQL：
+
+```bash
+cp .env.example .env
+# 將 .env 的 PERSISTENCE_MODE 改為 prisma
+# POSTGRES_PRISMA_URL 與 POSTGRES_URL_NON_POOLING 使用 Supabase 提供的值
+pnpm db:migrate
+pnpm db:seed
+pnpm dev
+```
+
+部署資料庫 migration 時使用：
+
+```bash
+pnpm db:migrate:deploy
+pnpm db:seed
+```
+
+### Vercel + Supabase 環境變數
+
+在 Vercel Project Settings → Environment Variables 設定：
+
+| 變數                     | 來源                                   |
+| ------------------------ | -------------------------------------- |
+| PERSISTENCE_MODE         | 固定設為 `prisma`                      |
+| POSTGRES_PRISMA_URL      | Vercel + Supabase integration 自動提供 |
+| POSTGRES_URL_NON_POOLING | Vercel + Supabase integration 自動提供 |
+
+此專案目前直接透過 PostgreSQL 使用 Supabase，不需要把 Supabase
+`NEXT_PUBLIC_*`、service-role key 或 secret key 放到 Vercel。
 
 ### 測試方式
 

@@ -1,7 +1,7 @@
-import { listVenueOccupancy } from '../../utils/domain'
+import { getVenueOccupancy } from '../../utils/persistence'
 
-export default defineEventHandler(() => {
+export default defineEventHandler(async () => {
   return {
-    data: listVenueOccupancy()
+    data: await getVenueOccupancy()
   }
 })

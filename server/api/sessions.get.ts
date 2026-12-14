@@ -1,7 +1,7 @@
-import { listSessions } from '../utils/domain'
+import { getSessions } from '../utils/persistence'
 
-export default defineEventHandler(() => {
+export default defineEventHandler(async () => {
   return {
-    data: listSessions()
+    data: await getSessions()
   }
 })

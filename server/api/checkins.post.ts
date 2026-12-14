@@ -1,6 +1,6 @@
 import { createError, readBody, setResponseStatus } from 'h3'
 import { requireStaff } from '../utils/auth'
-import { checkInByRegistrationCode } from '../utils/domain'
+import { checkIn } from '../utils/persistence'
 
 interface CheckinBody {
   registrationCode?: string
@@ -30,7 +30,7 @@ export default defineEventHandler(async (event) => {
     })
   }
 
-  const result = checkInByRegistrationCode({
+  const result = await checkIn({
     registrationCode: body.registrationCode.trim(),
     channel: body.channel,
     counterId: body.counterId || 'counter-unknown',
