@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { Html5Qrcode } from 'html5-qrcode'
 import type { Attendee } from '~/types/conference'
+import TicketPreview from '~/components/TicketPreview.vue'
 
 type CheckinChannel = 'qr' | 'name' | 'mobile'
 
@@ -23,6 +24,7 @@ const onSiteForm = reactive({
 })
 const registering = ref(false)
 const registeredAttendee = ref<Attendee | null>(null)
+const ticketAttendee = ref<Attendee | null>(null)
 const replacingAttendee = ref<Attendee | null>(null)
 const replacementForm = reactive({
   name: '',
@@ -339,6 +341,13 @@ onBeforeUnmount(stopScanner)
           >
             更換人員
           </button>
+          <button
+            type="button"
+            class="secondary-action"
+            @click="ticketAttendee = attendee"
+          >
+            補發憑證
+          </button>
         </div>
       </article>
     </div>
@@ -452,7 +461,11 @@ onBeforeUnmount(stopScanner)
         <p>{{ registeredAttendee.companyName || '未填公司名稱' }}</p>
         <p>報名編號：{{ registeredAttendee.registrationCode }}</p>
         <p>QR 內容：{{ registeredAttendee.ticketQrCode }}</p>
+        <button type="button" @click="ticketAttendee = registeredAttendee">
+          產生報到憑證
+        </button>
       </article>
+      <TicketPreview v-if="ticketAttendee" :attendee="ticketAttendee" />
     </section>
   </section>
 </template>
@@ -679,6 +692,17 @@ button:disabled {
 
 .registration-result p:not(:first-child) {
   margin-top: 6px;
+}
+
+.registration-result button {
+  min-height: 42px;
+  margin-top: 12px;
+  padding: 9px 12px;
+  border: 0;
+  border-radius: 10px;
+  color: #fff;
+  background: #1f6f4a;
+  font-weight: 800;
 }
 
 @media (max-width: 420px) {
