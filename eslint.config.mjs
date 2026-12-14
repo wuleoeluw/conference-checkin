@@ -4,6 +4,9 @@ import tsParser from '@typescript-eslint/parser'
 
 export default withNuxt({
   files: ['**/*.vue'],
+  rules: {
+    'vue/html-self-closing': 'off'
+  },
   languageOptions: {
     parser: vueParser,
     parserOptions: {
