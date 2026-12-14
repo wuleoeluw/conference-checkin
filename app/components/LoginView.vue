@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { readableApiError } from '~/utils/api-error'
+
 const props = defineProps<{
   // Parameter names document the callback contract consumed by this component.
   // eslint-disable-next-line no-unused-vars
@@ -15,8 +17,7 @@ async function submit(): Promise<void> {
   try {
     await props.login(email.value.trim(), password.value)
   } catch (error) {
-    errorMessage.value =
-      error instanceof Error ? error.message : '登入失敗，請重試。'
+    errorMessage.value = readableApiError(error, '登入失敗，請重試。')
   } finally {
     submitting.value = false
   }

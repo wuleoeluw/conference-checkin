@@ -3,6 +3,7 @@ import type { H3Event } from 'h3'
 import { createError, getCookie, setCookie } from 'h3'
 import { getPrismaClient, usesPrisma } from './prisma'
 import { hashPassword, verifyPassword } from './password'
+import type { AuthStaff } from '../../shared/types/conference'
 
 const SESSION_COOKIE = 'conference_staff_session'
 const SESSION_LIFETIME_SECONDS = 60 * 60 * 12
@@ -13,12 +14,6 @@ const SESSION_UPDATE_ALLOWED_STAFF_IDS = new Set([
   'staff-002',
   'staff-003'
 ])
-
-export interface AuthStaff {
-  id: string
-  name: string
-  role: 'admin' | 'staff'
-}
 
 interface StoredStaff extends AuthStaff {
   email: string

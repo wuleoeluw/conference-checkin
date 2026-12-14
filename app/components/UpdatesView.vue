@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { Session, SessionUpdate, Venue } from '~/types/conference'
+import { readableApiError } from '~/utils/api-error'
 
 const props = defineProps<{ sessions: Session[]; venues: Venue[] }>()
 const emit = defineEmits<{ published: [update: SessionUpdate] }>()
@@ -64,8 +65,7 @@ async function publishUpdate(): Promise<void> {
     message.value = '場次異動已發布，參加者端將即時收到。'
     messageType.value = 'success'
   } catch (error) {
-    message.value =
-      error instanceof Error ? error.message : '發布異動失敗，請重試。'
+    message.value = readableApiError(error, '發布異動失敗，請重試。')
     messageType.value = 'error'
   } finally {
     publishing.value = false

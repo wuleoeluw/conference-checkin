@@ -2,6 +2,7 @@
 import type { Html5Qrcode } from 'html5-qrcode'
 import type { Attendee } from '~/types/conference'
 import TicketPreview from '~/components/TicketPreview.vue'
+import { readableApiError } from '~/utils/api-error'
 
 type CheckinChannel = 'qr' | 'name' | 'mobile'
 
@@ -52,8 +53,7 @@ async function searchAttendees(): Promise<void> {
     searchResults.value = response.data
   } catch (error) {
     searchResults.value = []
-    checkinMessage.value =
-      error instanceof Error ? error.message : '參加者查詢失敗，請重試。'
+    checkinMessage.value = readableApiError(error, '參加者查詢失敗，請重試。')
     checkinMessageType.value = 'error'
   } finally {
     searching.value = false
@@ -95,9 +95,7 @@ async function submitCheckin(
     checkinMessage.value =
       statusCode === 404
         ? '找不到參加者'
-        : error instanceof Error
-          ? error.message
-          : '報到失敗，請重試'
+        : readableApiError(error, '報到失敗，請重試')
     checkinMessageType.value = 'error'
   } finally {
     checkingIn.value = false
@@ -133,8 +131,7 @@ async function registerOnSite(): Promise<void> {
       email: ''
     })
   } catch (error) {
-    checkinMessage.value =
-      error instanceof Error ? error.message : '現場報名失敗，請重試。'
+    checkinMessage.value = readableApiError(error, '現場報名失敗，請重試。')
     checkinMessageType.value = 'error'
   } finally {
     registering.value = false
@@ -182,8 +179,7 @@ async function replaceSelectedAttendee(): Promise<void> {
     registeredAttendee.value = response.data.replacement
     replacingAttendee.value = null
   } catch (error) {
-    checkinMessage.value =
-      error instanceof Error ? error.message : '更換參加者失敗，請重試。'
+    checkinMessage.value = readableApiError(error, '更換參加者失敗，請重試。')
     checkinMessageType.value = 'error'
   } finally {
     replacing.value = false
@@ -208,18 +204,7 @@ async function cancelRegistration(attendee: Attendee): Promise<void> {
     checkinMessage.value = `${response.data.name} 的報名已取消`
     checkinMessageType.value = 'success'
   } catch (error) {
-    const fetchMessage =
-      typeof error === 'object' &&
-      error !== null &&
-      'data' in error &&
-      typeof error.data === 'object' &&
-      error.data !== null &&
-      'statusMessage' in error.data
-        ? String(error.data.statusMessage)
-        : null
-    checkinMessage.value =
-      fetchMessage ||
-      (error instanceof Error ? error.message : '取消報名失敗，請重試。')
+    checkinMessage.value = readableApiError(error, '取消報名失敗，請重試。')
     checkinMessageType.value = 'error'
   } finally {
     cancelling.value = false
@@ -262,10 +247,10 @@ async function startScanner(): Promise<void> {
     )
   } catch (error) {
     await stopScanner()
-    scannerError.value =
-      error instanceof Error
-        ? `無法開啟相機：${error.message}`
-        : '無法開啟相機，請確認瀏覽器權限。'
+    scannerError.value = `無法開啟相機：${readableApiError(
+      error,
+      '請確認瀏覽器權限。'
+    )}`
   }
 }
 

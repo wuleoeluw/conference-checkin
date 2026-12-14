@@ -8,7 +8,7 @@ import type {
   Session,
   SessionUpdate,
   SessionUpdateType
-} from './domain'
+} from '../../shared/types/conference'
 import {
   bulkImportAttendees,
   cancelAttendee,

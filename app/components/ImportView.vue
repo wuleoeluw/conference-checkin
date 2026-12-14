@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { readableApiError } from '~/utils/api-error'
+
 interface PreviewRecord {
   name: string
   companyName: string
@@ -42,8 +44,7 @@ async function previewImport(): Promise<void> {
     message.value = `驗證成功，共 ${preview.value.length} 位參加者。`
     messageType.value = 'success'
   } catch (error) {
-    message.value =
-      error instanceof Error ? error.message : 'CSV 驗證失敗，請檢查欄位。'
+    message.value = readableApiError(error, 'CSV 驗證失敗，請檢查欄位。')
     messageType.value = 'error'
   } finally {
     previewing.value = false
@@ -62,8 +63,7 @@ async function confirmImport(): Promise<void> {
     messageType.value = 'success'
     preview.value = []
   } catch (error) {
-    message.value =
-      error instanceof Error ? error.message : '匯入失敗，請重試。'
+    message.value = readableApiError(error, '匯入失敗，請重試。')
     messageType.value = 'error'
   } finally {
     importing.value = false
