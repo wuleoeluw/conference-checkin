@@ -13,20 +13,16 @@ export default defineEventHandler(async (event) => {
   requireStaff(event)
   const body = await readBody<OnSiteAttendeeBody>(event)
 
-  if (
-    !body?.name?.trim() ||
-    !body?.companyName?.trim() ||
-    !body?.mobile?.trim()
-  ) {
+  if (!body?.name?.trim() || !body?.mobile?.trim()) {
     throw createError({
       statusCode: 400,
-      statusMessage: 'name, companyName, and mobile are required.'
+      statusMessage: 'name and mobile are required.'
     })
   }
 
   const attendee = await registerOnSiteAttendee({
     name: body.name,
-    companyName: body.companyName,
+    companyName: body.companyName?.trim() || '',
     mobile: body.mobile,
     email: body.email
   })
