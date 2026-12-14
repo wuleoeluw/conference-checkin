@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import AgendaView from '~/components/AgendaView.vue'
 import CheckinView from '~/components/CheckinView.vue'
+import ImportView from '~/components/ImportView.vue'
 import UpdatesView from '~/components/UpdatesView.vue'
 import { useAgenda } from '~/composables/useAgenda'
 
-type ViewMode = 'agenda' | 'checkin' | 'updates'
+type ViewMode = 'agenda' | 'checkin' | 'updates' | 'import'
 
 const viewMode = ref<ViewMode>('agenda')
 const agenda = useAgenda()
@@ -39,9 +40,17 @@ onBeforeUnmount(agenda.stop)
       >
         發布異動
       </button>
+      <button
+        type="button"
+        :class="{ active: viewMode === 'import' }"
+        @click="viewMode = 'import'"
+      >
+        匯入名單
+      </button>
     </nav>
 
     <CheckinView v-if="viewMode === 'checkin'" />
+    <ImportView v-else-if="viewMode === 'import'" />
     <UpdatesView
       v-else-if="viewMode === 'updates'"
       :sessions="agenda.sessions.value"
@@ -119,7 +128,7 @@ h1 {
 
 .view-switcher {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   gap: 6px;
   margin-bottom: 18px;
   padding: 4px;
