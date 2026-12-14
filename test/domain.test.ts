@@ -6,7 +6,9 @@ import {
   createSessionUpdate,
   listSessions,
   listSessionUpdates,
-  replaceAttendee
+  replaceAttendee,
+  updateVenueOccupied,
+  listVenueOccupancy
 } from '../server/utils/domain'
 import { parseAttendeesCsv } from '../server/utils/csv'
 import { hashPassword, verifyPassword } from '../server/utils/password'
@@ -167,5 +169,22 @@ describe('staff authentication', () => {
     expect(hash).toMatch(/^scrypt\$fixed-test-salt\$/)
     expect(verifyPassword('secret-password', hash)).toBe(true)
     expect(verifyPassword('wrong-password', hash)).toBe(false)
+  })
+})
+
+describe('venue occupancy', () => {
+  beforeEach(() => {
+    __resetInMemoryDataForTests()
+  })
+
+  it('updates valid occupancy and rejects values over capacity', () => {
+    updateVenueOccupied('venue-b', 130)
+    expect(
+      listVenueOccupancy().find((venue) => venue.id === 'venue-b')
+    ).toMatchObject({ occupied: 130, status: 'near_full' })
+
+    expect(() => updateVenueOccupied('venue-b', 151)).toThrow(
+      'VENUE_OCCUPIED_INVALID'
+    )
   })
 })

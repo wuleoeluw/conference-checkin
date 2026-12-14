@@ -10,5 +10,6 @@ export {
   getSessions,
   getSessionUpdates,
   getVenueOccupancy,
-  publishSessionUpdate
+  publishSessionUpdate,
+  updateVenueOccupancy
 } from '../repositories/sessions'

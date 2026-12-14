@@ -2,7 +2,8 @@ import type {
   Session,
   SessionUpdate,
   StreamStatus,
-  Venue
+  Venue,
+  VenueOccupancyUpdate
 } from '~/types/conference'
 
 interface CachedAgenda {
@@ -74,6 +75,16 @@ export function useAgenda() {
       ) {
         session.speakerName = update.payload.speakerName
       }
+    }
+
+    function applyVenueUpdate(update: VenueOccupancyUpdate): void {
+      const index = venues.value.findIndex(
+        (venue) => venue.id === update.venue.id
+      )
+      if (index >= 0) venues.value.splice(index, 1, update.venue)
+      else venues.value.push(update.venue)
+      syncedAt.value = update.updatedAt
+      persistAgenda()
     }
 
     lastEventId.value = update.id
@@ -150,6 +161,17 @@ export function useAgenda() {
         window.setTimeout(connectSessionUpdates, 1000)
       }
     })
+    source.addEventListener('venue_update', (event) => {
+      try {
+        applyVenueUpdate(
+          JSON.parse(
+            (event as MessageEvent<string>).data
+          ) as VenueOccupancyUpdate
+        )
+      } catch {
+        streamStatus.value = 'reconnecting'
+      }
+    })
   }
 
   async function start(): Promise<void> {
@@ -177,6 +199,7 @@ export function useAgenda() {
     streamStatus,
     latestUpdate,
     applySessionUpdate,
+    applyVenueUpdate,
     loadAgenda,
     start,
     stop

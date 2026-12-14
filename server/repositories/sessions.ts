@@ -8,7 +8,8 @@ import {
   createSessionUpdate,
   listSessionUpdates,
   listSessions,
-  listVenueOccupancy
+  listVenueOccupancy,
+  updateVenueOccupied
 } from '../utils/domain'
 import { getPrismaClient, usesPrisma } from '../utils/prisma'
 import type { CreateSessionUpdateInput } from './contracts'
@@ -45,6 +46,36 @@ export async function getVenueOccupancy(): Promise<VenueOccupancy[]> {
       status: ratio >= 1 ? 'full' : ratio >= 0.85 ? 'near_full' : 'available'
     }
   })
+}
+
+export async function updateVenueOccupancy(
+  venueId: string,
+  occupied: number
+): Promise<VenueOccupancy> {
+  if (!usesPrisma()) return updateVenueOccupied(venueId, occupied)
+
+  const updated = await getPrismaClient().venue.updateMany({
+    where: { id: venueId, capacity: { gte: occupied } },
+    data: { occupied }
+  })
+  if (updated.count === 0) {
+    const venue = await getPrismaClient().venue.findUnique({
+      where: { id: venueId }
+    })
+    if (!venue) throw new Error('VENUE_NOT_FOUND')
+    throw new Error('VENUE_OCCUPIED_INVALID')
+  }
+  const venue = await getPrismaClient().venue.findUniqueOrThrow({
+    where: { id: venueId }
+  })
+  const ratio = venue.capacity === 0 ? 0 : venue.occupied / venue.capacity
+  return {
+    id: venue.id,
+    name: venue.name,
+    capacity: venue.capacity,
+    occupied: venue.occupied,
+    status: ratio >= 1 ? 'full' : ratio >= 0.85 ? 'near_full' : 'available'
+  }
 }
 
 export async function getSessionUpdates(

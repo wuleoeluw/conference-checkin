@@ -131,6 +131,23 @@ export function listVenueOccupancy(): Array<
   })
 }
 
+export function updateVenueOccupied(venueId: string, occupied: number) {
+  const venue = venues.find((item) => item.id === venueId)
+  if (!venue) throw new Error('VENUE_NOT_FOUND')
+  if (!Number.isInteger(occupied) || occupied < 0) {
+    throw new Error('VENUE_OCCUPIED_INVALID')
+  }
+  if (occupied > venue.capacity) throw new Error('VENUE_OCCUPIED_INVALID')
+
+  venue.occupied = occupied
+  const updated = listVenueOccupancy().find((item) => item.id === venueId)!
+  updateBus.emit('venue_update', {
+    venue: updated,
+    updatedAt: nowIso()
+  })
+  return updated
+}
+
 export function searchAttendees(query: string): Attendee[] {
   const normalized = query.trim()
   if (!normalized) {
@@ -350,6 +367,16 @@ export function subscribeSessionUpdates(
 ): () => void {
   updateBus.on('session_update', listener)
   return () => updateBus.off('session_update', listener)
+}
+
+export function subscribeVenueUpdates(
+  listener: (update: {
+    venue: ReturnType<typeof listVenueOccupancy>[number]
+    updatedAt: string
+  }) => void
+): () => void {
+  updateBus.on('venue_update', listener)
+  return () => updateBus.off('venue_update', listener)
 }
 
 export function bulkImportAttendees(

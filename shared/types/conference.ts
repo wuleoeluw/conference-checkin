@@ -68,6 +68,11 @@ export interface VenueOccupancy extends Venue {
   status: 'available' | 'near_full' | 'full'
 }
 
+export interface VenueOccupancyUpdate {
+  venue: VenueOccupancy
+  updatedAt: string
+}
+
 export interface AuthStaff {
   id: string
   name: string

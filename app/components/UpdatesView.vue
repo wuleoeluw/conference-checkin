@@ -1,9 +1,17 @@
 <script setup lang="ts">
-import type { Session, SessionUpdate, Venue } from '~/types/conference'
+import type {
+  Session,
+  SessionUpdate,
+  Venue,
+  VenueOccupancyUpdate
+} from '~/types/conference'
 import { readableApiError } from '~/utils/api-error'
 
 const props = defineProps<{ sessions: Session[]; venues: Venue[] }>()
-const emit = defineEmits<{ published: [update: SessionUpdate] }>()
+const emit = defineEmits<{
+  published: [update: SessionUpdate]
+  'occupancy-updated': [update: VenueOccupancyUpdate]
+}>()
 const form = reactive({
   sessionId: '',
   updateType: 'room_change' as SessionUpdate['updateType'],
@@ -16,6 +24,8 @@ const form = reactive({
 const publishing = ref(false)
 const message = ref('')
 const messageType = ref<'success' | 'error' | ''>('')
+const occupancy = reactive<Record<string, number>>({})
+const updatingVenueId = ref('')
 
 watch(
   () => props.sessions,
@@ -69,6 +79,32 @@ async function publishUpdate(): Promise<void> {
     messageType.value = 'error'
   } finally {
     publishing.value = false
+  }
+}
+
+async function updateOccupancy(venue: Venue): Promise<void> {
+  updatingVenueId.value = venue.id
+  message.value = ''
+  messageType.value = ''
+  try {
+    const response = await $fetch<{ data: Venue }>(
+      `/api/venues/${venue.id}/occupancy`,
+      {
+        method: 'PATCH',
+        body: { occupied: Number(occupancy[venue.id] ?? venue.occupied) }
+      }
+    )
+    message.value = `${response.data.name} 人數已更新。`
+    messageType.value = 'success'
+    emit('occupancy-updated', {
+      venue: response.data,
+      updatedAt: new Date().toISOString()
+    })
+  } catch (error) {
+    message.value = readableApiError(error, '更新人數失敗，請重試。')
+    messageType.value = 'error'
+  } finally {
+    updatingVenueId.value = ''
   }
 }
 
@@ -147,6 +183,37 @@ function formatTime(value: string): string {
         {{ publishing ? '發布中' : '確認發布' }}
       </button>
     </form>
+
+    <section class="occupancy-editor" aria-labelledby="occupancy-editor-title">
+      <div class="section-heading">
+        <p class="eyebrow">現場即時狀態</p>
+        <h2 id="occupancy-editor-title">更新各廳人數</h2>
+      </div>
+      <article v-for="venue in venues" :key="venue.id" class="venue-editor">
+        <div>
+          <h3>{{ venue.name }}</h3>
+          <p>容量 {{ venue.capacity }}，目前 {{ venue.occupied }} 人</p>
+        </div>
+        <div class="venue-editor-actions">
+          <input
+            v-model.number="occupancy[venue.id]"
+            type="number"
+            inputmode="numeric"
+            min="0"
+            :max="venue.capacity"
+            :placeholder="String(venue.occupied)"
+            :aria-label="`${venue.name}目前人數`"
+          />
+          <button
+            type="button"
+            :disabled="updatingVenueId === venue.id"
+            @click="updateOccupancy(venue)"
+          >
+            {{ updatingVenueId === venue.id ? '更新中' : '更新' }}
+          </button>
+        </div>
+      </article>
+    </section>
 
     <p v-if="message" class="update-message" :class="messageType" role="status">
       {{ message }}
@@ -242,6 +309,64 @@ function formatTime(value: string): string {
 .update-message.error {
   color: #8f1d2c;
   background: #ffe2e5;
+}
+
+.occupancy-editor {
+  margin-top: 22px;
+  padding-top: 20px;
+  border-top: 1px solid #dbe1eb;
+}
+
+.section-heading h2 {
+  margin: 0;
+  font-size: 20px;
+}
+
+.venue-editor {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 10px;
+  padding: 12px;
+  border: 1px solid #e2e6ed;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.venue-editor h3,
+.venue-editor p {
+  margin: 0;
+}
+
+.venue-editor p {
+  margin-top: 3px;
+  color: #69738a;
+  font-size: 12px;
+}
+
+.venue-editor-actions {
+  display: flex;
+  gap: 7px;
+}
+
+.venue-editor-actions input {
+  width: 92px;
+  min-height: 42px;
+  padding: 8px;
+  border: 1px solid #ccd3df;
+  border-radius: 9px;
+  font-size: 16px;
+}
+
+.venue-editor-actions button {
+  min-height: 42px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 9px;
+  color: #fff;
+  background: #1f6f4a;
+  font-weight: 800;
 }
 
 @media (max-width: 420px) {

@@ -66,6 +66,7 @@ onBeforeUnmount(agenda.stop)
       :sessions="agenda.sessions.value"
       :venues="agenda.venues.value"
       @published="agenda.applySessionUpdate"
+      @occupancy-updated="agenda.applyVenueUpdate"
     />
     <LoginView
       v-else-if="viewMode !== 'agenda' && !auth.loading.value"

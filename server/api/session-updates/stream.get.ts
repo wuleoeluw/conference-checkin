@@ -1,6 +1,9 @@
 import { createEventStream, getHeader } from 'h3'
-import { subscribeSessionUpdates } from '../../utils/domain'
-import { getSessionUpdates } from '../../utils/persistence'
+import {
+  subscribeSessionUpdates,
+  subscribeVenueUpdates
+} from '../../utils/domain'
+import { getSessionUpdates, getVenueOccupancy } from '../../utils/persistence'
 import { usesPrisma } from '../../utils/prisma'
 
 export default defineEventHandler(async (event) => {
@@ -23,6 +26,18 @@ export default defineEventHandler(async (event) => {
         cursor = update.id
       })
 
+  const unsubscribeVenue = usesPrisma()
+    ? () => {}
+    : subscribeVenueUpdates(async (update) => {
+        await stream.push({
+          event: 'venue_update',
+          data: JSON.stringify(update)
+        })
+      })
+
+  let venueSnapshot = new Map(
+    (await getVenueOccupancy()).map((venue) => [venue.id, venue.occupied])
+  )
   const missedUpdates = await getSessionUpdates(cursor)
   for (const update of missedUpdates) {
     if (update.id <= cursor) continue
@@ -49,6 +64,18 @@ export default defineEventHandler(async (event) => {
             })
             cursor = update.id
           }
+          const venues = await getVenueOccupancy()
+          for (const venue of venues) {
+            if (venueSnapshot.get(venue.id) === venue.occupied) continue
+            venueSnapshot.set(venue.id, venue.occupied)
+            await stream.push({
+              event: 'venue_update',
+              data: JSON.stringify({
+                venue,
+                updatedAt: new Date().toISOString()
+              })
+            })
+          }
         } finally {
           polling = false
         }
@@ -66,6 +93,7 @@ export default defineEventHandler(async (event) => {
     if (pollTimer) clearInterval(pollTimer)
     clearInterval(heartbeatTimer)
     unsubscribe()
+    unsubscribeVenue()
     await stream.close()
   })
 

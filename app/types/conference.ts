@@ -12,3 +12,4 @@ export type {
   StreamStatus,
   VenueOccupancy as Venue
 } from '../../shared/types/conference'
+export type { VenueOccupancyUpdate } from '../../shared/types/conference'
