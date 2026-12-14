@@ -1,6 +1,8 @@
 # conference-checkin
 
 > **可操作網址：**https://conference-checkin-rho.vercel.app
+>
+> **GitHub repository：**https://github.com/wuleoeluw/conference-checkin
 
 ## 目錄
 
@@ -10,7 +12,9 @@
   - [軟體工程需求](#軟體工程需求)
   - [評分重點](#評分重點)
 - [架構與即時機制選擇](#架構與即時機制選擇)
+- [已實作功能](#已實作功能)
 - [資料表與 API](#資料表與-api)
+- [本機啟動與測試](#本機啟動與測試)
 - [AI 協作紀錄](#ai-協作紀錄)
 - [實際花費時間](#實際花費時間)
 
@@ -69,14 +73,15 @@
 
 #### 假設與刻意不做的項目
 
-以下事項尚未由客戶明確指定，待實作方案確定後補上假設、取捨與原因：
+已採用的假設與範圍取捨：
 
-- QR code 的寄送時機、寄信服務與失敗補發方式。
-- 現場報名的必填欄位。
-- 更換參加者時是否保留原報名者資料與異動紀錄。
-- 「接近滿場」的判定門檻，以及各場次人數的計算方式。
-- Wi-Fi 中斷時是否仍需完成報到，以及相應的降級與恢復方式。
-- 刻意不做的功能及原因。
+- QR code 憑證可於櫃台預覽、下載 PNG 或列印；Email 寄送及失敗補寄刻意不做，避免增加寄信服務、模板及監控維運成本。
+- 現場報名必填姓名與手機；公司名稱與 Email 選填。
+- 更換參加者會保留原報名資料，並新增 `attendee_replacements` 稽核紀錄；原參加者標示為已更換。
+- 各廳達容量 85% 時標示「接近滿場」，達 100% 標示「已滿場」；人數由現場工作人員更新。
+- Wi-Fi 中斷時，議程可由 Service Worker 與 localStorage 快取顯示；報到請求會暫存，恢復連線後自動同步。
+- 場次自由入場；不實作預約、候補及個人收藏。
+- 此專案為作業展示與假資料流程；完整身份管理、密碼重設、MFA 及正式寄信服務不在範圍內。
 
 ### 軟體工程需求
 
@@ -129,15 +134,17 @@
 
 ### 系統架構
 
-- 前端：Nuxt 3（Vue 3、TypeScript），以行動裝置優先設計。
+- 前端：Nuxt 4（Vue 3、TypeScript），以行動裝置優先設計。
 - 後端：Nuxt Nitro Server API（同專案提供 REST API 與 SSE）。
 - 資料庫：PostgreSQL（建議搭配 Prisma ORM）。
+- 離線支援：PWA Service Worker、議程 localStorage 與報到佇列。
 - 部署方式：單一服務部署（例如 Vercel / Render / Fly.io），資料庫使用託管 PostgreSQL。
 - 主要資料流：
   1. 主辦方匯入報名名單（Excel 轉 CSV）至參加者資料表。
   2. 櫃台掃碼或查詢參加者，呼叫 check-in API 完成報到。
   3. 工作人員發布場次異動，寫入 session_updates，並透過 SSE 推送給參加者端。
   4. 參加者端斷線重連後以 `lastEventId` 或 `since` 參數補抓漏失異動，更新最後同步時間。
+  5. 工作人員更新廳別人數後，SSE 以 `venue_update` 事件推送最新狀態。
 
 ### 即時機制
 
@@ -154,9 +161,42 @@
   - 參加者端維護 `lastSyncedAt`，每次收到 SSE 訊息即更新。
   - UI 顯示格式範例：`最後更新：2026-12-14 19:12:11`。
 - 網路不穩時查看議程的處理方式：
-  - 首次載入成功後，將議程資料快取於 IndexedDB（或 localStorage 作簡化版）。
+  - Service Worker 快取 App Shell，首次載入成功後將議程與場地資料快取於 localStorage。
   - 弱網或離線時先顯示快取議程，並標示「目前為離線資料」。
   - 網路恢復後背景同步最新議程與異動。
+  - 櫃台在網路中斷時提交的報到會保留於 localStorage，恢復連線後依序同步。
+
+## 已實作功能
+
+### 參加者端
+
+- 手機優先議程頁、日期分組、場次狀態及講者／廳別資訊。
+- 即時場次異動：換廳、時間調整、講者更換、取消及一般公告。
+- SSE 斷線重連、`since` 漏訊補抓、最後更新時間。
+- 各廳容量、人數、剩餘位置、接近滿場與已滿狀態。
+- PWA 安裝與 Service Worker；離線重新開啟後可查看快取議程。
+
+### 櫃台與管理端
+
+- 工作人員 Email／密碼登入、HttpOnly session cookie 及登出。
+- QR 相機掃描、報名編號輸入、姓名或手機查詢。
+- 同名參加者顯示公司名稱，並防止同票重複報到。
+- 現場臨時報名；報名後可直接報到。
+- 同公司更換參加者、取消報名，並保留原報名及異動紀錄。
+- 產生 QR 憑證、下載 PNG、列印及現場補發。
+- CSV 上傳、驗證與預覽；支援 UTF-8 BOM、Excel CRLF、引號及逗號。
+- 重匯名單會區分新增、更新、未變更及衝突；優先以 `registration_code` 比對，其次使用手機。
+- 工作人員發布場次異動並即時更新參加者畫面。
+- 工作人員更新各廳人數，參加者端即時收到 `venue_update`。
+- 網路中斷時，報到請求進入離線佇列並於恢復連線後同步。
+
+### 測試與品質
+
+- 8 個櫃台同時掃描同一張票，僅允許一次成功。
+- 八櫃台報到 burst 驗證小於 3 秒。
+- PostgreSQL/Prisma 原子更新整合測試，可在提供測試資料庫後執行。
+- 包含場次補抓、換人、取消、CSV、重匯同步、密碼與人數更新測試。
+- GitHub Actions 執行格式、Lint、測試及 production build。
 
 ## 資料表與 API
 
@@ -167,25 +207,31 @@
 | attendees             | 參加者主檔              | id, registration_code, name, company_name, mobile, email, status(registered/cancelled/replaced), ticket_qr_code, checkin_at         |
 | attendee_replacements | 記錄同公司更換參加者    | id, original_attendee_id, new_attendee_id, reason, replaced_by_staff_id, replaced_at                                                |
 | checkin_logs          | 每次報到請求與結果稽核  | id, attendee_id, channel(qr/name/mobile), result(success/duplicate/not_found), counter_id, operator_id, created_at                  |
-| venues                | 廳別與容量              | id, name, capacity                                                                                                                  |
+| venues                | 廳別、容量與目前人數    | id, name, capacity, occupied                                                                                                        |
 | sessions              | 場次主檔                | id, title, speaker_name, venue_id, start_at, end_at, status(scheduled/changed/cancelled)                                            |
 | session_updates       | 場次異動事件（SSE來源） | id, session_id, update_type(room_change/time_change/speaker_change/cancelled/notice), payload_json, created_by_staff_id, created_at |
 | staff_users           | 後台工作人員帳號        | id, name, role(admin/staff), email, password_hash, is_active                                                                        |
 
 ### API 清單
 
-| 方法 | 路徑                        | 用途                                   | 權限             |
-| ---- | --------------------------- | -------------------------------------- | ---------------- |
-| POST | /api/import/attendees       | 匯入報名名單（CSV）                    | admin            |
-| GET  | /api/attendees/search?q=    | 依姓名或手機末三碼查詢參加者           | staff            |
-| POST | /api/checkins               | 報到（防重複）                         | staff            |
-| POST | /api/attendees/on-site      | 現場臨時報名                           | staff            |
-| POST | /api/attendees/:id/replace  | 同公司更換參加者                       | staff            |
-| GET  | /api/sessions               | 取得議程列表                           | public           |
-| GET  | /api/venues/occupancy       | 取得各廳人數狀態（未滿/接近滿場/已滿） | public           |
-| POST | /api/session-updates        | 發布場次異動                           | staff(限定2-3位) |
-| GET  | /api/session-updates?since= | 補抓指定 id 之後的異動                 | public           |
-| GET  | /api/session-updates/stream | SSE 即時異動串流                       | public           |
+| 方法  | 路徑                          | 用途                                   | 權限             |
+| ----- | ----------------------------- | -------------------------------------- | ---------------- |
+| POST  | /api/auth/login               | 工作人員登入，建立 HttpOnly session    | public           |
+| GET   | /api/auth/me                  | 取得目前登入工作人員                   | session          |
+| POST  | /api/auth/logout              | 登出並清除 session                     | session          |
+| POST  | /api/import/attendees/preview | 驗證 CSV，回傳新增／更新／衝突預覽     | admin            |
+| POST  | /api/import/attendees         | 新增或同步報名名單（CSV）              | admin            |
+| GET   | /api/attendees/search?q=      | 依姓名或手機末三碼查詢參加者           | staff            |
+| POST  | /api/checkins                 | 報到（防重複）                         | staff            |
+| POST  | /api/attendees/on-site        | 現場臨時報名                           | staff            |
+| POST  | /api/attendees/:id/replace    | 同公司更換參加者                       | staff            |
+| POST  | /api/attendees/:id/cancel     | 取消尚未報到的參加者                   | staff            |
+| GET   | /api/sessions                 | 取得議程列表                           | public           |
+| GET   | /api/venues/occupancy         | 取得各廳人數狀態（未滿/接近滿場/已滿） | public           |
+| PATCH | /api/venues/:id/occupancy     | 更新各廳目前人數                       | staff            |
+| POST  | /api/session-updates          | 發布場次異動                           | staff(限定2-3位) |
+| GET   | /api/session-updates?since=   | 補抓指定 id 之後的異動                 | public           |
+| GET   | /api/session-updates/stream   | SSE 即時異動串流                       | public           |
 
 ## AI 協作紀錄
 
@@ -219,14 +265,14 @@
 
 ### 假設與刻意不做的項目
 
-以下事項尚未由客戶明確指定，需在實作後補上採用的假設與決策：
+已記錄的實作決策：
 
-- QR code 的寄送時機、寄信服務與失敗補發方式。
-- 現場報名的必填欄位。
-- 更換參加者時是否保留原報名者資料與異動紀錄。
-- 「接近滿場」的判定門檻，以及各場次人數的計算方式。
-- Wi-Fi 中斷時是否仍需完成報到，以及相應的降級與恢復方式。
-- 刻意不做的功能及原因。
+- Email 寄送 QR code、失敗補寄及 Email 監控刻意不做；櫃台支援 QR 下載、列印及補發。
+- 現場報名必填姓名、手機；公司與 Email 選填。
+- 換人保留原參加者並建立稽核紀錄；已更換、取消或報到者不得再次依原流程換人／取消。
+- 「接近滿場」採 85% 門檻；場地人數由現場人員更新，不推導為全會場報到人數。
+- 離線報到會保留在瀏覽器 localStorage，恢復連線後以既有原子報到規則同步。
+- 刻意不做：Email 寄送、個人行程收藏、預約／候補、完整身份與權限後台。
 
 ### AI 建議的錯誤與我的修正
 
@@ -236,7 +282,7 @@ AI 曾建議詢問是否需要 Email 或 LINE 通知，以及櫃台使用的設�
 
 - **AI 協助範圍**：需求探索、候選問題發想、問法修訂與 README 紀錄整理。
 - **由我做出的決定**：依四個維度篩選問題、對照工程硬需求、決定最終提問內容，以及根據客戶回覆整理業務規則。
-- **程式碼協作**：本階段尚未使用 AI 產生或修改實作程式碼。
+- **程式碼協作**：AI 協助產生 Nuxt／Nitro 功能、Prisma 持久化、SSE、PWA、測試及重構；所有需求取捨、功能範圍與交付結果由人工確認。
 
 ## 實際花費時間
 
@@ -268,6 +314,15 @@ pnpm db:seed
 pnpm dev
 ```
 
+本機記憶體模式提供以下示範登入：
+
+```text
+工作人員：staff-001@local.invalid / staff1234
+管理員：admin@conference.local / admin1234
+```
+
+以上帳密只適用假資料與作業展示，不可直接用於正式活動。
+
 部署資料庫 migration 時使用：
 
 ```bash
@@ -291,6 +346,14 @@ pnpm db:seed
 此專案目前直接透過 PostgreSQL 使用 Supabase，不需要把 Supabase
 `NEXT_PUBLIC_*`、service-role key 或 secret key 放到 Vercel。
 
+### 安全與密鑰注意事項
+
+- `.env`、`.env.local` 及 `.vercel` 已由 `.gitignore` 排除，不應加入 Git。
+- Vercel CLI 產生的 OIDC token 及資料庫連線字串屬敏感憑證，不可貼到 README、issue 或截圖。
+- 正式部署應設定強隨機 `AUTH_SESSION_SECRET`，並更換示範的初始管理員／工作人員密碼。
+- 目前示範登入、固定種子帳號及舊密碼升級流程是作業展示取捨；正式使用前需改為安全的帳號佈建、密碼重設與 MFA 流程。
+- 源碼或 Git 歷史若曾包含敏感值，應立即輪替對應憑證，而不只是刪除檔案。
+
 ### 測試方式
 
 ```bash
@@ -298,6 +361,14 @@ pnpm test
 # 或僅跑重點測試
 pnpm test -- checkin
 pnpm test -- session-updates
+```
+
+如需對真實 PostgreSQL 驗證 Prisma 原子報到，可設定：
+
+```bash
+RUN_PRISMA_INTEGRATION=true \
+POSTGRES_PRISMA_URL="..." \
+pnpm test -- checkin-prisma.integration
 ```
 
 ### 程式碼品質檢查
