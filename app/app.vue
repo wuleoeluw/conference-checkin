@@ -23,14 +23,121 @@ interface CachedAgenda {
   syncedAt: string
 }
 
+interface Attendee {
+  id: string
+  registrationCode: string
+  name: string
+  companyName: string
+  mobile: string
+  email: string | null
+  status: 'registered' | 'cancelled' | 'replaced'
+  ticketQrCode: string
+  checkinAt: string | null
+}
+
+type ViewMode = 'agenda' | 'checkin'
+type CheckinChannel = 'qr' | 'name' | 'mobile'
+
 const sessions = ref<Session[]>([])
 const venues = ref<Venue[]>([])
 const loading = ref(true)
 const usingCache = ref(false)
 const syncedAt = ref<string | null>(null)
 const errorMessage = ref('')
+const viewMode = ref<ViewMode>('agenda')
+
+const staffId = ref('staff-001')
+const staffRole = ref<'staff' | 'admin'>('staff')
+const counterId = ref('counter-1')
+const checkinCode = ref('')
+const searchQuery = ref('')
+const searchResults = ref<Attendee[]>([])
+const searching = ref(false)
+const checkingIn = ref(false)
+const checkinMessage = ref('')
+const checkinMessageType = ref<'success' | 'duplicate' | 'error' | ''>('')
 
 const CACHE_KEY = 'conference-checkin-agenda-v1'
+
+function staffHeaders(): Record<string, string> {
+  return {
+    'x-staff-id': staffId.value.trim(),
+    'x-staff-role': staffRole.value
+  }
+}
+
+async function searchAttendees(): Promise<void> {
+  const query = searchQuery.value.trim()
+  if (!query) {
+    searchResults.value = []
+    return
+  }
+
+  searching.value = true
+  checkinMessage.value = ''
+  checkinMessageType.value = ''
+  try {
+    const response = await $fetch<{ data: Attendee[] }>(
+      `/api/attendees/search?q=${encodeURIComponent(query)}`,
+      { headers: staffHeaders() }
+    )
+    searchResults.value = response.data
+  } catch (error) {
+    searchResults.value = []
+    checkinMessage.value =
+      error instanceof Error ? error.message : '參加者查詢失敗，請重試。'
+    checkinMessageType.value = 'error'
+  } finally {
+    searching.value = false
+  }
+}
+
+async function submitCheckin(
+  registrationCode: string,
+  channel: CheckinChannel
+): Promise<void> {
+  const code = registrationCode.trim()
+  if (!code) return
+
+  checkingIn.value = true
+  checkinMessage.value = ''
+  checkinMessageType.value = ''
+  try {
+    const response = await $fetch<{
+      data: { attendee: Attendee | null; log: { result: string } }
+    }>('/api/checkins', {
+      method: 'POST',
+      headers: staffHeaders(),
+      body: {
+        registrationCode: code,
+        channel,
+        counterId: counterId.value.trim() || 'counter-unknown'
+      }
+    })
+
+    if (response.data.log.result === 'success') {
+      checkinMessage.value = `${response.data.attendee?.name ?? '參加者'} 報到成功`
+      checkinMessageType.value = 'success'
+    } else if (response.data.log.result === 'duplicate') {
+      checkinMessage.value = `${response.data.attendee?.name ?? '參加者'} 已完成報到，不可重複報到`
+      checkinMessageType.value = 'duplicate'
+    }
+  } catch (error) {
+    const statusCode =
+      typeof error === 'object' && error !== null && 'statusCode' in error
+        ? error.statusCode
+        : null
+    if (statusCode === 404) {
+      checkinMessage.value = '找不到參加者'
+    } else {
+      checkinMessage.value =
+        error instanceof Error ? error.message : '報到失敗，請重試'
+    }
+    checkinMessageType.value = 'error'
+  } finally {
+    checkingIn.value = false
+  }
+}
 
 function readCachedAgenda(): CachedAgenda | null {
   try {
@@ -130,77 +237,197 @@ onMounted(loadAgenda)
   <main class="agenda-page">
     <NuxtRouteAnnouncer />
 
-    <header class="topbar">
-      <div>
-        <p class="eyebrow">年度產業研討會</p>
-        <h1>議程</h1>
-      </div>
+    <nav class="view-switcher" aria-label="主要功能">
       <button
         type="button"
-        class="refresh-button"
-        :disabled="loading"
-        @click="loadAgenda"
+        :class="{ active: viewMode === 'agenda' }"
+        @click="viewMode = 'agenda'"
       >
-        {{ loading ? '更新中' : '重新整理' }}
+        議程
       </button>
-    </header>
-
-    <p v-if="usingCache" class="network-banner">目前為離線快取資料</p>
-    <p v-else-if="syncedAt" class="sync-status">
-      最後更新：{{ formatSyncedAt(syncedAt) }}
-    </p>
-
-    <p v-if="errorMessage" class="error-banner" role="alert">
-      {{ errorMessage }}
-    </p>
-
-    <div v-if="loading && sessions.length === 0" class="loading-state">
-      議程載入中…
-    </div>
-
-    <section
-      v-for="[date, items] in groupedSessions"
-      :key="date"
-      class="day-section"
-    >
-      <h2>{{ date }}</h2>
-      <article
-        v-for="session in items"
-        :key="session.id"
-        class="session-card"
-        :class="{ cancelled: session.status === 'cancelled' }"
+      <button
+        type="button"
+        :class="{ active: viewMode === 'checkin' }"
+        @click="viewMode = 'checkin'"
       >
-        <div class="time-column">
-          <strong>{{ formatTime(session.startAt) }}</strong>
-          <span>{{ formatTime(session.endAt) }}</span>
+        櫃台報到
+      </button>
+    </nav>
+
+    <section v-if="viewMode === 'checkin'" class="checkin-panel">
+      <header class="topbar">
+        <div>
+          <p class="eyebrow">工作人員</p>
+          <h1>櫃台報到</h1>
         </div>
-        <div class="session-content">
-          <div class="session-heading">
-            <h3>{{ session.title }}</h3>
-            <span
-              v-if="session.status === 'cancelled'"
-              class="status cancelled-status"
-            >
-              已取消
-            </span>
-            <span
-              v-else-if="session.status === 'changed'"
-              class="status changed-status"
-            >
-              已異動
-            </span>
+      </header>
+
+      <div class="staff-settings">
+        <label>
+          工作人員編號
+          <input v-model="staffId" type="text" autocomplete="off" />
+        </label>
+        <label>
+          權限
+          <select v-model="staffRole">
+            <option value="staff">staff</option>
+            <option value="admin">admin</option>
+          </select>
+        </label>
+        <label>
+          櫃台編號
+          <input v-model="counterId" type="text" autocomplete="off" />
+        </label>
+      </div>
+
+      <form
+        class="code-form"
+        @submit.prevent="submitCheckin(checkinCode, 'qr')"
+      >
+        <label for="checkin-code">QR code 或報名編號</label>
+        <div class="code-input-row">
+          <input
+            id="checkin-code"
+            v-model="checkinCode"
+            type="text"
+            autocomplete="off"
+            placeholder="掃描結果或 QR-REG-..."
+          />
+          <button type="submit" :disabled="checkingIn || !checkinCode.trim()">
+            {{ checkingIn ? '處理中' : '報到' }}
+          </button>
+        </div>
+      </form>
+
+      <form class="search-form" @submit.prevent="searchAttendees">
+        <label for="search-query">姓名或手機末三碼</label>
+        <div class="code-input-row">
+          <input
+            id="search-query"
+            v-model="searchQuery"
+            type="search"
+            autocomplete="off"
+            placeholder="例如：王小明 或 333"
+          />
+          <button type="submit" :disabled="searching || !searchQuery.trim()">
+            {{ searching ? '查詢中' : '查詢' }}
+          </button>
+        </div>
+      </form>
+
+      <p
+        v-if="checkinMessage"
+        class="checkin-message"
+        :class="checkinMessageType"
+        role="status"
+      >
+        {{ checkinMessage }}
+      </p>
+
+      <div v-if="searchResults.length" class="attendee-list">
+        <article
+          v-for="attendee in searchResults"
+          :key="attendee.id"
+          class="attendee-card"
+        >
+          <div>
+            <h3>{{ attendee.name }}</h3>
+            <p>{{ attendee.companyName }}</p>
+            <p>{{ attendee.mobile }} · {{ attendee.registrationCode }}</p>
           </div>
-          <p class="speaker">{{ session.speakerName }}</p>
-          <p class="venue">{{ venueName(session.venueId) }}</p>
-        </div>
-      </article>
+          <button
+            type="button"
+            :disabled="checkingIn"
+            @click="
+              submitCheckin(
+                attendee.registrationCode,
+                /^\d{3}$/.test(searchQuery) ? 'mobile' : 'name'
+              )
+            "
+          >
+            報到
+          </button>
+        </article>
+      </div>
+
+      <p v-else-if="searchQuery.trim() && !searching" class="empty-search">
+        沒有符合的參加者。
+      </p>
     </section>
 
-    <section
-      v-if="!loading && sessions.length === 0 && !errorMessage"
-      class="empty-state"
-    >
-      目前尚無議程。
+    <section v-else>
+      <header class="topbar">
+        <div>
+          <p class="eyebrow">年度產業研討會</p>
+          <h1>議程</h1>
+        </div>
+        <button
+          type="button"
+          class="refresh-button"
+          :disabled="loading"
+          @click="loadAgenda"
+        >
+          {{ loading ? '更新中' : '重新整理' }}
+        </button>
+      </header>
+
+      <p v-if="usingCache" class="network-banner">目前為離線快取資料</p>
+      <p v-else-if="syncedAt" class="sync-status">
+        最後更新：{{ formatSyncedAt(syncedAt) }}
+      </p>
+
+      <p v-if="errorMessage" class="error-banner" role="alert">
+        {{ errorMessage }}
+      </p>
+
+      <div v-if="loading && sessions.length === 0" class="loading-state">
+        議程載入中…
+      </div>
+
+      <section
+        v-for="[date, items] in groupedSessions"
+        :key="date"
+        class="day-section"
+      >
+        <h2>{{ date }}</h2>
+        <article
+          v-for="session in items"
+          :key="session.id"
+          class="session-card"
+          :class="{ cancelled: session.status === 'cancelled' }"
+        >
+          <div class="time-column">
+            <strong>{{ formatTime(session.startAt) }}</strong>
+            <span>{{ formatTime(session.endAt) }}</span>
+          </div>
+          <div class="session-content">
+            <div class="session-heading">
+              <h3>{{ session.title }}</h3>
+              <span
+                v-if="session.status === 'cancelled'"
+                class="status cancelled-status"
+              >
+                已取消
+              </span>
+              <span
+                v-else-if="session.status === 'changed'"
+                class="status changed-status"
+              >
+                已異動
+              </span>
+            </div>
+            <p class="speaker">{{ session.speakerName }}</p>
+            <p class="venue">{{ venueName(session.venueId) }}</p>
+          </div>
+        </article>
+      </section>
+
+      <section
+        v-if="!loading && sessions.length === 0 && !errorMessage"
+        class="empty-state"
+      >
+        目前尚無議程。
+      </section>
     </section>
   </main>
 </template>
@@ -233,6 +460,163 @@ button {
   min-height: 100vh;
   margin: 0 auto;
   padding: 20px 16px 40px;
+}
+
+.view-switcher {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-bottom: 18px;
+  padding: 4px;
+  border-radius: 14px;
+  background: #e8edf5;
+}
+
+.view-switcher button {
+  min-height: 44px;
+  border: 0;
+  border-radius: 10px;
+  color: #69738a;
+  background: transparent;
+  font-weight: 800;
+}
+
+.view-switcher button.active {
+  color: #172033;
+  background: #fff;
+  box-shadow: 0 2px 8px rgb(31 48 80 / 8%);
+}
+
+.checkin-panel {
+  min-height: 70vh;
+}
+
+.staff-settings {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.staff-settings label,
+.code-form label,
+.search-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: #69738a;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.staff-settings input,
+.staff-settings select,
+.code-input-row input {
+  width: 100%;
+  min-height: 44px;
+  border: 1px solid #ccd3df;
+  border-radius: 10px;
+  color: #172033;
+  background: #fff;
+  font: inherit;
+}
+
+.staff-settings input,
+.staff-settings select {
+  padding: 8px 10px;
+}
+
+.code-form,
+.search-form {
+  margin-top: 12px;
+}
+
+.code-input-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.code-input-row input {
+  padding: 10px 12px;
+  font-size: 16px;
+}
+
+.code-input-row button,
+.attendee-card button {
+  min-height: 44px;
+  padding: 10px 14px;
+  border: 0;
+  border-radius: 10px;
+  color: #fff;
+  background: #1f6f4a;
+  font-weight: 800;
+}
+
+.code-input-row button:disabled,
+.attendee-card button:disabled {
+  opacity: 0.55;
+}
+
+.checkin-message {
+  margin: 14px 0 0;
+  padding: 14px;
+  border-radius: 12px;
+  font-weight: 800;
+}
+
+.checkin-message.success {
+  color: #155d3b;
+  background: #daf4e5;
+}
+
+.checkin-message.duplicate {
+  color: #805400;
+  background: #fff1c7;
+}
+
+.checkin-message.error {
+  color: #8f1d2c;
+  background: #ffe2e5;
+}
+
+.attendee-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.attendee-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid #e2e6ed;
+  border-radius: 14px;
+  background: #fff;
+}
+
+.attendee-card h3,
+.attendee-card p {
+  margin: 0;
+}
+
+.attendee-card h3 {
+  font-size: 16px;
+}
+
+.attendee-card p {
+  margin-top: 4px;
+  color: #69738a;
+  font-size: 13px;
+}
+
+.empty-search {
+  margin: 14px 0;
+  color: #69738a;
+  text-align: center;
 }
 
 .topbar {
@@ -390,6 +774,10 @@ h1 {
 @media (max-width: 420px) {
   .agenda-page {
     padding-inline: 12px;
+  }
+
+  .staff-settings {
+    grid-template-columns: 1fr;
   }
 
   .session-card {
