@@ -1,0 +1,17 @@
+{
+  "name": "年度產業研討會報到與議程",
+  "short_name": "研討會議程",
+  "description": "現場報到、議程異動與各廳人數狀態",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f4f6fa",
+  "theme_color": "#1f6f4a",
+  "lang": "zh-Hant",
+  "icons": [
+    {
+      "src": "/favicon.ico",
+      "sizes": "48x48 32x32 16x16",
+      "type": "image/x-icon"
+    }
+  ]
+}
