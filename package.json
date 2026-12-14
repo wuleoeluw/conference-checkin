@@ -35,11 +35,14 @@
   },
   "devDependencies": {
     "@nuxt/eslint": "^1.17.0",
+    "@typescript-eslint/parser": "8.75.0",
     "eslint": "^10.17.0",
+    "eslint-plugin-vue": "10.13.0",
     "husky": "^9.1.7",
     "lint-staged": "^17.7.0",
     "prettier": "^3.10.3",
     "prisma": "6.19.3",
-    "vitest": "^4.0.8"
+    "vitest": "^4.0.8",
+    "vue-eslint-parser": "10.5.1"
   }
 }
