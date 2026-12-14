@@ -1,29 +1,57 @@
 import { PrismaClient } from '@prisma/client'
+import { scryptSync } from 'node:crypto'
 
 const prisma = new PrismaClient()
 
+function hashPassword(password, salt) {
+  return `scrypt$${salt}$${scryptSync(password, salt, 64).toString('hex')}`
+}
+
 async function main() {
+  await prisma.staffUser.upsert({
+    where: { id: 'admin-001' },
+    update: {
+      passwordHash: hashPassword('admin1234', 'conference-admin')
+    },
+    create: {
+      id: 'admin-001',
+      name: 'Administrator',
+      email: 'admin@conference.local',
+      passwordHash: hashPassword('admin1234', 'conference-admin'),
+      role: 'admin'
+    }
+  })
+
+  for (const staffId of ['staff-001', 'staff-002', 'staff-003']) {
+    await prisma.staffUser.updateMany({
+      where: { id: staffId },
+      data: {
+        passwordHash: hashPassword('staff1234', `conference-${staffId}`)
+      }
+    })
+  }
+
   await prisma.staffUser.createMany({
     data: [
       {
         id: 'staff-001',
         name: 'Staff 001',
         email: 'staff-001@local.invalid',
-        passwordHash: 'not-used-by-header-auth',
+        passwordHash: hashPassword('staff1234', 'conference-staff-001'),
         role: 'staff'
       },
       {
         id: 'staff-002',
         name: 'Staff 002',
         email: 'staff-002@local.invalid',
-        passwordHash: 'not-used-by-header-auth',
+        passwordHash: hashPassword('staff1234', 'conference-staff-002'),
         role: 'staff'
       },
       {
         id: 'staff-003',
         name: 'Staff 003',
         email: 'staff-003@local.invalid',
-        passwordHash: 'not-used-by-header-auth',
+        passwordHash: hashPassword('staff1234', 'conference-staff-003'),
         role: 'staff'
       }
     ],

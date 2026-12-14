@@ -39,4 +39,9 @@ export interface SessionUpdate {
 }
 
 export type StaffRole = 'staff' | 'admin'
+export interface AuthStaff {
+  id: string
+  name: string
+  role: StaffRole
+}
 export type StreamStatus = 'connecting' | 'connected' | 'reconnecting'

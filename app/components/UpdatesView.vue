@@ -1,15 +1,8 @@
 <script setup lang="ts">
-import type {
-  Session,
-  SessionUpdate,
-  StaffRole,
-  Venue
-} from '~/types/conference'
+import type { Session, SessionUpdate, Venue } from '~/types/conference'
 
 const props = defineProps<{ sessions: Session[]; venues: Venue[] }>()
 const emit = defineEmits<{ published: [update: SessionUpdate] }>()
-const staffId = ref('staff-001')
-const staffRole = ref<StaffRole>('staff')
 const form = reactive({
   sessionId: '',
   updateType: 'room_change' as SessionUpdate['updateType'],
@@ -60,10 +53,6 @@ async function publishUpdate(): Promise<void> {
       '/api/session-updates',
       {
         method: 'POST',
-        headers: {
-          'x-staff-id': staffId.value.trim(),
-          'x-staff-role': staffRole.value
-        },
         body: {
           sessionId: form.sessionId,
           updateType: form.updateType,
@@ -100,20 +89,6 @@ function formatTime(value: string): string {
         <h1>發布場次異動</h1>
       </div>
     </header>
-
-    <div class="staff-settings">
-      <label>
-        工作人員編號
-        <input v-model="staffId" type="text" autocomplete="off" />
-      </label>
-      <label>
-        權限
-        <select v-model="staffRole">
-          <option value="staff">staff</option>
-          <option value="admin">admin</option>
-        </select>
-      </label>
-    </div>
 
     <form class="update-form" @submit.prevent="publishUpdate">
       <label>

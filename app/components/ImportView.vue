@@ -1,6 +1,4 @@
 <script setup lang="ts">
-import type { StaffRole } from '~/types/conference'
-
 interface PreviewRecord {
   name: string
   companyName: string
@@ -8,8 +6,6 @@ interface PreviewRecord {
   email: string | null
 }
 
-const staffId = ref('admin-001')
-const staffRole = ref<StaffRole>('admin')
 const csvText = ref('')
 const fileName = ref('')
 const preview = ref<PreviewRecord[]>([])
@@ -17,13 +13,6 @@ const previewing = ref(false)
 const importing = ref(false)
 const message = ref('')
 const messageType = ref<'success' | 'error' | ''>('')
-
-function headers(): Record<string, string> {
-  return {
-    'x-staff-id': staffId.value.trim(),
-    'x-staff-role': staffRole.value
-  }
-}
 
 async function selectFile(event: Event): Promise<void> {
   const input = event.target as HTMLInputElement
@@ -46,7 +35,6 @@ async function previewImport(): Promise<void> {
       '/api/import/attendees/preview',
       {
         method: 'POST',
-        headers: headers(),
         body: { csv: csvText.value }
       }
     )
@@ -68,7 +56,6 @@ async function confirmImport(): Promise<void> {
   try {
     const response = await $fetch<{ count: number }>('/api/import/attendees', {
       method: 'POST',
-      headers: headers(),
       body: { csv: csvText.value }
     })
     message.value = `匯入完成，共新增 ${response.count} 位參加者。`
@@ -92,20 +79,6 @@ async function confirmImport(): Promise<void> {
         <h1>匯入報名名單</h1>
       </div>
     </header>
-
-    <div class="staff-settings">
-      <label>
-        工作人員編號
-        <input v-model="staffId" type="text" autocomplete="off" />
-      </label>
-      <label>
-        權限
-        <select v-model="staffRole">
-          <option value="admin">admin</option>
-          <option value="staff">staff</option>
-        </select>
-      </label>
-    </div>
 
     <div class="file-card">
       <label for="attendee-csv">選擇 Excel 另存的 CSV 檔案</label>

@@ -2,15 +2,20 @@
 import AgendaView from '~/components/AgendaView.vue'
 import CheckinView from '~/components/CheckinView.vue'
 import ImportView from '~/components/ImportView.vue'
+import LoginView from '~/components/LoginView.vue'
 import UpdatesView from '~/components/UpdatesView.vue'
 import { useAgenda } from '~/composables/useAgenda'
+import { useStaffAuth } from '~/composables/useStaffAuth'
 
 type ViewMode = 'agenda' | 'checkin' | 'updates' | 'import'
 
 const viewMode = ref<ViewMode>('agenda')
 const agenda = useAgenda()
+const auth = useStaffAuth()
 
-onMounted(agenda.start)
+onMounted(async () => {
+  await Promise.all([agenda.start(), auth.refresh()])
+})
 onBeforeUnmount(agenda.stop)
 </script>
 
@@ -49,13 +54,22 @@ onBeforeUnmount(agenda.stop)
       </button>
     </nav>
 
-    <CheckinView v-if="viewMode === 'checkin'" />
-    <ImportView v-else-if="viewMode === 'import'" />
+    <div v-if="auth.staff.value" class="signed-in">
+      <span>{{ auth.staff.value.name }}</span>
+      <button type="button" @click="auth.logout">登出</button>
+    </div>
+
+    <CheckinView v-if="viewMode === 'checkin' && auth.staff.value" />
+    <ImportView v-else-if="viewMode === 'import' && auth.staff.value" />
     <UpdatesView
-      v-else-if="viewMode === 'updates'"
+      v-else-if="viewMode === 'updates' && auth.staff.value"
       :sessions="agenda.sessions.value"
       :venues="agenda.venues.value"
       @published="agenda.applySessionUpdate"
+    />
+    <LoginView
+      v-else-if="viewMode !== 'agenda' && !auth.loading.value"
+      :login="auth.login"
     />
     <AgendaView
       v-else
@@ -149,6 +163,26 @@ h1 {
   color: #172033;
   background: #fff;
   box-shadow: 0 2px 8px rgb(31 48 80 / 8%);
+}
+
+.signed-in {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin: -6px 0 14px;
+  color: #69738a;
+  font-size: 13px;
+}
+
+.signed-in button {
+  min-height: 36px;
+  padding: 7px 10px;
+  border: 1px solid #ccd3df;
+  border-radius: 9px;
+  color: #24324a;
+  background: #fff;
+  font-weight: 700;
 }
 
 @media (max-width: 420px) {

@@ -8,6 +8,7 @@ import {
   replaceAttendee
 } from '../server/utils/domain'
 import { parseAttendeesCsv } from '../server/utils/csv'
+import { hashPassword, verifyPassword } from '../server/utils/password'
 
 describe('check-in duplication rules', () => {
   beforeEach(() => {
@@ -124,5 +125,14 @@ describe('attendee CSV parsing', () => {
     expect(() =>
       parseAttendeesCsv('name,company_name,mobile\n王小明,,0911222333')
     ).toThrow('CSV_ROW_INVALID_2')
+  })
+})
+
+describe('staff authentication', () => {
+  it('creates verifiable password hashes', () => {
+    const hash = hashPassword('secret-password', 'fixed-test-salt')
+    expect(hash).toMatch(/^scrypt\$fixed-test-salt\$/)
+    expect(verifyPassword('secret-password', hash)).toBe(true)
+    expect(verifyPassword('wrong-password', hash)).toBe(false)
   })
 })
