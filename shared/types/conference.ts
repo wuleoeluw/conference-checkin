@@ -77,4 +77,5 @@ export interface AuthStaff {
   id: string
   name: string
   role: StaffRole
+  counterId: string
 }

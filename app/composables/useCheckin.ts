@@ -13,8 +13,8 @@ interface QueuedCheckin {
 
 const CHECKIN_QUEUE_KEY = 'conference-checkin-offline-queue-v1'
 
-export function useCheckin() {
-  const counterId = ref('counter-1')
+export function useCheckin(initialCounterId: string) {
+  const counterId = ref(initialCounterId)
   const checkinCode = ref('')
   const searchQuery = ref('')
   const searchResults = ref<Attendee[]>([])

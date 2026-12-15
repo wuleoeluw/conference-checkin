@@ -99,7 +99,10 @@ watch(viewMode, (value) => {
       <button type="button" @click="auth.logout">登出</button>
     </div>
 
-    <CheckinView v-if="viewMode === 'checkin' && auth.staff.value" />
+    <CheckinView
+      v-if="viewMode === 'checkin' && auth.staff.value"
+      :counter-id="auth.staff.value.counterId"
+    />
     <ImportView v-else-if="viewMode === 'import' && canImportAttendees" />
     <AttendeeDirectoryView
       v-else-if="viewMode === 'directory' && canViewDirectory"

@@ -33,7 +33,7 @@ export default defineEventHandler(async (event) => {
   const result = await checkIn({
     registrationCode: body.registrationCode.trim(),
     channel: body.channel,
-    counterId: body.counterId || 'counter-unknown',
+    counterId: staff.counterId,
     operatorId: staff.id
   })
 

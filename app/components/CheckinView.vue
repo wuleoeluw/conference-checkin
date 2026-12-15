@@ -3,6 +3,10 @@ import TicketPreview from '~/components/TicketPreview.vue'
 import QrScanner from '~/components/QrScanner.vue'
 import { useCheckin } from '~/composables/useCheckin'
 
+const props = defineProps<{
+  counterId: string
+}>()
+
 const {
   counterId,
   checkinCode,
@@ -30,7 +34,7 @@ const {
   beginReplacement,
   replaceSelectedAttendee,
   cancelRegistration
-} = useCheckin()
+} = useCheckin(props.counterId)
 
 function closeReplacementModal(): void {
   replacingAttendee.value = null
@@ -75,7 +79,7 @@ onBeforeUnmount(() => {
     <div class="staff-settings">
       <label>
         櫃台編號
-        <input v-model="counterId" type="text" autocomplete="off" />
+        <input :value="counterId" type="text" readonly />
       </label>
     </div>
 
@@ -91,46 +95,60 @@ onBeforeUnmount(() => {
       </button>
     </p>
 
-    <form class="code-form" @submit.prevent="submitCheckin(checkinCode, 'qr')">
-      <label for="checkin-code">QR code 或報名編號</label>
-      <QrScanner
-        :disabled="checkingIn"
-        @scanned="
-          (code) => {
-            checkinCode = code
-            submitCheckin(code, 'qr')
-          }
-        "
-      />
-      <div class="code-input-row">
-        <input
-          id="checkin-code"
-          v-model="checkinCode"
-          type="text"
-          autocomplete="off"
-          placeholder="掃描結果或 QR-REG-..."
-        />
-        <button type="submit" :disabled="checkingIn || !checkinCode.trim()">
-          {{ checkingIn ? '處理中' : '報到' }}
-        </button>
+    <section class="primary-flow">
+      <div class="section-heading">
+        <p class="eyebrow">主要流程</p>
+        <h2>QR / 報名編號</h2>
       </div>
-    </form>
+      <form
+        class="code-form"
+        @submit.prevent="submitCheckin(checkinCode, 'qr')"
+      >
+        <label for="checkin-code">QR code 或報名編號</label>
+        <QrScanner
+          :disabled="checkingIn"
+          @scanned="
+            (code) => {
+              checkinCode = code
+              submitCheckin(code, 'qr')
+            }
+          "
+        />
+        <div class="code-input-row">
+          <input
+            id="checkin-code"
+            v-model="checkinCode"
+            type="text"
+            autocomplete="off"
+            placeholder="掃描結果或 QR-REG-..."
+          />
+          <button type="submit" :disabled="checkingIn || !checkinCode.trim()">
+            {{ checkingIn ? '處理中' : '報到' }}
+          </button>
+        </div>
+      </form>
+    </section>
 
-    <form class="search-form" @submit.prevent="searchAttendees">
-      <label for="search-query">姓名或手機末三碼</label>
-      <div class="code-input-row">
-        <input
-          id="search-query"
-          v-model="searchQuery"
-          type="search"
-          autocomplete="off"
-          placeholder="例如：王小明 或 333"
-        />
-        <button type="submit" :disabled="searching || !searchQuery.trim()">
-          {{ searching ? '查詢中' : '查詢' }}
-        </button>
-      </div>
-    </form>
+    <section class="fallback-flow">
+      <details>
+        <summary>姓名 / 手機查詢（備援流程）</summary>
+        <form class="search-form" @submit.prevent="searchAttendees">
+          <label for="search-query">姓名或手機末三碼</label>
+          <div class="code-input-row">
+            <input
+              id="search-query"
+              v-model="searchQuery"
+              type="search"
+              autocomplete="off"
+              placeholder="例如：王小明 或 333"
+            />
+            <button type="submit" :disabled="searching || !searchQuery.trim()">
+              {{ searching ? '查詢中' : '查詢' }}
+            </button>
+          </div>
+        </form>
+      </details>
+    </section>
 
     <p
       v-if="checkinMessage"
@@ -199,13 +217,8 @@ onBeforeUnmount(() => {
       沒有符合的參加者。
     </p>
 
-    <section class="onsite-section">
-      <div class="section-heading">
-        <div>
-          <p class="eyebrow">找不到報名資料時</p>
-          <h2>現場臨時報名</h2>
-        </div>
-      </div>
+    <details class="onsite-section">
+      <summary>找不到名單？展開臨時報名</summary>
       <form class="onsite-form" @submit.prevent="registerOnSite">
         <label>
           姓名
@@ -253,7 +266,7 @@ onBeforeUnmount(() => {
           產生報到憑證
         </button>
       </article>
-    </section>
+    </details>
 
     <div
       v-if="replacingAttendee"
@@ -423,6 +436,35 @@ onBeforeUnmount(() => {
   margin-top: 12px;
 }
 
+.primary-flow,
+.fallback-flow,
+.onsite-section {
+  margin-top: 18px;
+  padding: 18px;
+  border-radius: 16px;
+}
+
+.primary-flow {
+  border: 2px solid #9bd0b5;
+  background: #f2fbf6;
+}
+
+.fallback-flow {
+  border: 1px solid #dbe1eb;
+  background: #f8fafc;
+}
+
+.fallback-flow summary,
+.onsite-section summary {
+  cursor: pointer;
+  font-weight: 800;
+}
+
+.fallback-flow details[open] summary,
+.onsite-section[open] summary {
+  margin-bottom: 14px;
+}
+
 .code-input-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -526,14 +568,13 @@ button:disabled {
   text-align: center;
 }
 
-.replacement-section,
-.onsite-section {
+.replacement-section {
   margin-top: 28px;
 }
 
 .onsite-section {
-  padding-top: 22px;
-  border-top: 1px solid #dbe1eb;
+  border: 1px dashed #d6b879;
+  background: #fff9e8;
 }
 
 .section-heading h2 {

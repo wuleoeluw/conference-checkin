@@ -15,7 +15,7 @@ const SESSION_UPDATE_ALLOWED_STAFF_IDS = new Set([
   'staff-003'
 ])
 
-interface StoredStaff extends AuthStaff {
+type StoredStaff = Omit<AuthStaff, 'counterId'> & {
   email: string
   passwordHash: string
   isActive: boolean
@@ -24,6 +24,14 @@ interface StoredStaff extends AuthStaff {
 const LEGACY_PASSWORD_HASH = 'not-used-by-header-auth'
 const INITIAL_ADMIN_PASSWORD = process.env.INITIAL_ADMIN_PASSWORD || 'admin1234'
 const INITIAL_STAFF_PASSWORD = process.env.INITIAL_STAFF_PASSWORD || 'staff1234'
+
+function assignCounter(staff: Omit<AuthStaff, 'counterId'>): AuthStaff {
+  const suffix = staff.id.match(/(\d+)$/)?.[1]
+  return {
+    ...staff,
+    counterId: suffix ? `counter-${Number(suffix)}` : 'counter-unknown'
+  }
+}
 
 const localStaff: StoredStaff[] = [
   {
@@ -85,7 +93,7 @@ function readSession(event: H3Event): AuthStaff | null {
   try {
     const session = JSON.parse(
       Buffer.from(payload, 'base64url').toString()
-    ) as AuthStaff & { expiresAt: number }
+    ) as Omit<AuthStaff, 'counterId'> & { expiresAt: number }
     if (
       !session.id ||
       !session.name ||
@@ -94,7 +102,11 @@ function readSession(event: H3Event): AuthStaff | null {
     ) {
       return null
     }
-    return { id: session.id, name: session.name, role: session.role }
+    return assignCounter({
+      id: session.id,
+      name: session.name,
+      role: session.role
+    })
   } catch {
     return null
   }
@@ -138,11 +150,11 @@ export async function authenticateStaff(
       where: { id: staff.id },
       data: { passwordHash: hashPassword(password) }
     })
-    return { id: staff.id, name: staff.name, role: staff.role }
+    return assignCounter({ id: staff.id, name: staff.name, role: staff.role })
   }
 
   if (!verifyPassword(password, staff.passwordHash)) return null
-  return { id: staff.id, name: staff.name, role: staff.role }
+  return assignCounter({ id: staff.id, name: staff.name, role: staff.role })
 }
 
 export function startStaffSession(event: H3Event, staff: AuthStaff): void {

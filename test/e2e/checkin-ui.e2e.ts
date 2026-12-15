@@ -27,6 +27,14 @@ async function loginAsStaff(page: Page): Promise<void> {
   await expect(page.getByRole('heading', { name: '櫃台報到' })).toBeVisible()
 }
 
+async function openOnSiteRegistration(page: Page): Promise<void> {
+  await page.locator('.onsite-section summary').click()
+}
+
+async function openSearchFallback(page: Page): Promise<void> {
+  await page.locator('.fallback-flow summary').click()
+}
+
 test('shows login error then allows successful login', async ({ page }) => {
   await openCheckin(page)
   const state = await waitCheckinState(page)
@@ -45,10 +53,13 @@ test('shows login error then allows successful login', async ({ page }) => {
   await page.getByRole('button', { name: '登入' }).click()
   await expect(page.getByRole('heading', { name: '櫃台報到' })).toBeVisible()
   await expect(page.getByText('Staff 001')).toBeVisible()
+  await expect(page.getByLabel('櫃台編號')).toHaveValue('counter-1')
+  await expect(page.getByLabel('櫃台編號')).toHaveAttribute('readonly', '')
 })
 
 test('prevents duplicate check-in for the same attendee', async ({ page }) => {
   await loginAsStaff(page)
+  await openOnSiteRegistration(page)
   const suffix = Date.now().toString().slice(-8)
   const onsiteForm = page.locator('.onsite-form')
   const checkinMessage = page.locator('.checkin-message')
@@ -75,6 +86,7 @@ test('allows checking in from search results and blocks duplicate follow-up', as
   page
 }) => {
   await loginAsStaff(page)
+  await openOnSiteRegistration(page)
   const suffix = Date.now().toString().slice(-8)
   const name = `查詢報到-${suffix}`
   const onsiteForm = page.locator('.onsite-form')
@@ -86,6 +98,7 @@ test('allows checking in from search results and blocks duplicate follow-up', as
   await page.getByRole('button', { name: '建立並完成報到' }).click()
   await expect(checkinMessage).toContainText('報到成功')
 
+  await openSearchFallback(page)
   await page.getByLabel('姓名或手機末三碼').fill(name)
   await page.getByRole('button', { name: '查詢' }).click()
   const attendeeCard = page.locator('.attendee-card', { hasText: name }).first()
@@ -116,6 +129,7 @@ test('shows company names for same-name attendee search results', async ({
   page
 }) => {
   await loginAsStaff(page)
+  await openOnSiteRegistration(page)
   const base = Date.now().toString().slice(-8)
   const name = `同名測試-${base}`
   const onsiteForm = page.locator('.onsite-form')
@@ -135,6 +149,7 @@ test('shows company names for same-name attendee search results', async ({
   await page.getByRole('button', { name: '建立並完成報到' }).click()
   await expect(checkinMessage).toContainText('報到成功')
 
+  await openSearchFallback(page)
   await page.getByLabel('姓名或手機末三碼').fill(name)
   await page.getByRole('button', { name: '查詢' }).click()
   const attendeeList = page.locator('.attendee-list')
