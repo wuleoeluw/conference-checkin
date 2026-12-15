@@ -14,6 +14,16 @@ const loading = ref(false)
 const errorMessage = ref('')
 const ticketAttendee = ref<Attendee | null>(null)
 
+function closeTicketPreview(): void {
+  ticketAttendee.value = null
+}
+
+function handleKeydown(event: KeyboardEvent): void {
+  if (event.key === 'Escape') {
+    closeTicketPreview()
+  }
+}
+
 function statusLabel(value: Attendee['status']): string {
   if (value === 'registered') return '有效報名'
   if (value === 'cancelled') return '已取消'
@@ -55,6 +65,11 @@ async function loadDirectory(): Promise<void> {
 
 onMounted(() => {
   void loadDirectory()
+  window.addEventListener('keydown', handleKeydown)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', handleKeydown)
 })
 </script>
 
@@ -141,7 +156,25 @@ onMounted(() => {
     </div>
     <p v-else-if="!loading" class="empty-state">目前沒有符合條件的名單。</p>
 
-    <TicketPreview v-if="ticketAttendee" :attendee="ticketAttendee" />
+    <div
+      v-if="ticketAttendee"
+      class="ticket-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-label="QR 憑證預覽"
+      @click.self="closeTicketPreview"
+    >
+      <div class="ticket-modal-content">
+        <button
+          type="button"
+          class="ticket-modal-close"
+          @click="closeTicketPreview"
+        >
+          關閉
+        </button>
+        <TicketPreview :attendee="ticketAttendee" />
+      </div>
+    </div>
   </section>
 </template>
 
@@ -284,5 +317,31 @@ onMounted(() => {
   color: #8f1d2c;
   background: #ffe2e5;
   font-weight: 700;
+}
+
+.ticket-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgb(23 32 51 / 48%);
+}
+
+.ticket-modal-content {
+  width: min(100%, 460px);
+}
+
+.ticket-modal-close {
+  display: block;
+  min-height: 36px;
+  margin-left: auto;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 9px;
+  color: #fff;
+  background: #24324a;
+  font-weight: 800;
 }
 </style>
