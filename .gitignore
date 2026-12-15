@@ -19,6 +19,7 @@ test-results
 .DS_Store
 .fleet
 .idea
+*.csv
 
 # Local env files
 .env
