@@ -13,6 +13,7 @@
     "preview": "nuxt preview",
     "postinstall": "prisma generate && nuxt prepare",
     "test": "vitest run",
+    "test:ui": "playwright test",
     "prepare": "husky",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
@@ -37,6 +38,7 @@
   },
   "devDependencies": {
     "@nuxt/eslint": "^1.17.0",
+    "@playwright/test": "^1.56.1",
     "@types/qrcode": "^1.5.6",
     "@typescript-eslint/parser": "8.75.0",
     "@vite-pwa/nuxt": "^2.0.5",
