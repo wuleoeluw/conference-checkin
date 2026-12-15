@@ -82,13 +82,13 @@
 
 已採用的假設與範圍取捨：
 
-- QR code 憑證可於櫃台預覽、下載 PNG 或列印；Email 寄送及失敗補寄刻意不做，避免增加寄信服務、模板及監控維運成本。
+- QR code 憑證可於櫃台預覽、下載 PNG、列印，並可由工作人員觸發 Email 寄送。
 - 現場報名必填姓名、公司名稱與手機；Email 選填。
 - 更換參加者會保留原報名資料，並新增 `attendee_replacements` 稽核紀錄；原參加者標示為已更換。
 - 各廳達容量 85% 時標示「接近滿場」，達 100% 標示「已滿場」；人數由現場工作人員更新。
 - Wi-Fi 中斷時，議程可由 Service Worker 與 localStorage 快取顯示；報到請求會暫存，恢復連線後自動同步。
 - 場次自由入場；不實作預約、候補及個人收藏。
-- 此專案為作業展示與假資料流程；完整身份管理、密碼重設、MFA 及正式寄信服務不在範圍內。
+- 此專案為作業展示與假資料流程；完整身份管理、密碼重設與 MFA 不在範圍內。
 
 ### 軟體工程需求
 
@@ -190,7 +190,7 @@
 - 同名參加者顯示公司名稱，並防止同票重複報到。
 - 現場臨時報名；報名後可直接報到。
 - 同公司更換參加者、取消報名，並保留原報名及異動紀錄。
-- 產生 QR 憑證、下載 PNG、列印及現場補發。
+- 產生 QR 憑證、下載 PNG、列印、Email 寄送及現場補發。
 - CSV 上傳、驗證與預覽；支援 UTF-8 BOM、Excel CRLF、引號及逗號。
 - 重匯名單會區分新增、更新、未變更及衝突；優先以 `registration_code` 比對，其次使用手機。
 - 工作人員發布場次異動並即時更新參加者畫面。
@@ -221,24 +221,25 @@
 
 ### API 清單
 
-| 方法  | 路徑                          | 用途                                   | 權限             |
-| ----- | ----------------------------- | -------------------------------------- | ---------------- |
-| POST  | /api/auth/login               | 工作人員登入，建立 HttpOnly session    | public           |
-| GET   | /api/auth/me                  | 取得目前登入工作人員                   | session          |
-| POST  | /api/auth/logout              | 登出並清除 session                     | session          |
-| POST  | /api/import/attendees/preview | 驗證 CSV，回傳新增／更新／衝突預覽     | admin            |
-| POST  | /api/import/attendees         | 新增或同步報名名單（CSV）              | admin            |
-| GET   | /api/attendees/search?q=      | 依姓名或手機末三碼查詢參加者           | staff            |
-| POST  | /api/checkins                 | 報到（防重複）                         | staff            |
-| POST  | /api/attendees/on-site        | 現場臨時報名                           | staff            |
-| POST  | /api/attendees/:id/replace    | 同公司更換參加者                       | staff            |
-| POST  | /api/attendees/:id/cancel     | 取消尚未報到的參加者                   | staff            |
-| GET   | /api/sessions                 | 取得議程列表                           | public           |
-| GET   | /api/venues/occupancy         | 取得各廳人數狀態（未滿/接近滿場/已滿） | public           |
-| PATCH | /api/venues/:id/occupancy     | 更新各廳目前人數                       | staff            |
-| POST  | /api/session-updates          | 發布場次異動                           | staff(限定2-3位) |
-| GET   | /api/session-updates?since=   | 補抓指定 id 之後的異動                 | public           |
-| GET   | /api/session-updates/stream   | SSE 即時異動串流                       | public           |
+| 方法  | 路徑                            | 用途                                   | 權限             |
+| ----- | ------------------------------- | -------------------------------------- | ---------------- |
+| POST  | /api/auth/login                 | 工作人員登入，建立 HttpOnly session    | public           |
+| GET   | /api/auth/me                    | 取得目前登入工作人員                   | session          |
+| POST  | /api/auth/logout                | 登出並清除 session                     | session          |
+| POST  | /api/import/attendees/preview   | 驗證 CSV，回傳新增／更新／衝突預覽     | admin            |
+| POST  | /api/import/attendees           | 新增或同步報名名單（CSV）              | admin            |
+| GET   | /api/attendees/search?q=        | 依姓名或手機末三碼查詢參加者           | staff            |
+| POST  | /api/checkins                   | 報到（防重複）                         | staff            |
+| POST  | /api/attendees/on-site          | 現場臨時報名                           | staff            |
+| POST  | /api/attendees/:id/ticket-email | 寄送該參加者的 QR 憑證 Email           | staff            |
+| POST  | /api/attendees/:id/replace      | 同公司更換參加者                       | staff            |
+| POST  | /api/attendees/:id/cancel       | 取消尚未報到的參加者                   | staff            |
+| GET   | /api/sessions                   | 取得議程列表                           | public           |
+| GET   | /api/venues/occupancy           | 取得各廳人數狀態（未滿/接近滿場/已滿） | public           |
+| PATCH | /api/venues/:id/occupancy       | 更新各廳目前人數                       | staff            |
+| POST  | /api/session-updates            | 發布場次異動                           | staff(限定2-3位) |
+| GET   | /api/session-updates?since=     | 補抓指定 id 之後的異動                 | public           |
+| GET   | /api/session-updates/stream     | SSE 即時異動串流                       | public           |
 
 ## AI 協作紀錄
 
@@ -274,12 +275,12 @@
 
 已記錄的實作決策：
 
-- Email 寄送 QR code、失敗補寄及 Email 監控刻意不做；櫃台支援 QR 下載、列印及補發。
-- 現場報名必填姓名、手機；公司與 Email 選填。
+- Email 寄送 QR code 可由工作人員手動觸發；本專案未實作批次寄送、排程重試與寄送監控後台。
+- 現場報名必填姓名、公司名稱、手機；Email 選填。
 - 換人保留原參加者並建立稽核紀錄；已更換、取消或報到者不得再次依原流程換人／取消。
 - 「接近滿場」採 85% 門檻；場地人數由現場人員更新，不推導為全會場報到人數。
 - 離線報到會保留在瀏覽器 localStorage，恢復連線後以既有原子報到規則同步。
-- 刻意不做：Email 寄送、個人行程收藏、預約／候補、完整身份與權限後台。
+- 刻意不做：個人行程收藏、預約／候補、完整身份與權限後台。
 
 ### AI 建議的錯誤與我的修正
 
@@ -341,14 +342,16 @@ pnpm db:seed
 
 在 Vercel Project Settings → Environment Variables 設定：
 
-| 變數                     | 來源                                   |
-| ------------------------ | -------------------------------------- |
-| PERSISTENCE_MODE         | 固定設為 `prisma`                      |
-| POSTGRES_PRISMA_URL      | Vercel + Supabase integration 自動提供 |
-| POSTGRES_URL_NON_POOLING | Vercel + Supabase integration 自動提供 |
-| AUTH_SESSION_SECRET      | 請設定為長度足夠的隨機密鑰             |
-| INITIAL_ADMIN_PASSWORD   | 舊資料首次登入升級時使用的管理員密碼   |
-| INITIAL_STAFF_PASSWORD   | 舊資料首次登入升級時使用的工作人員密碼 |
+| 變數                     | 來源                                      |
+| ------------------------ | ----------------------------------------- |
+| PERSISTENCE_MODE         | 固定設為 `prisma`                         |
+| POSTGRES_PRISMA_URL      | Vercel + Supabase integration 自動提供    |
+| POSTGRES_URL_NON_POOLING | Vercel + Supabase integration 自動提供    |
+| AUTH_SESSION_SECRET      | 請設定為長度足夠的隨機密鑰                |
+| RESEND_API_KEY           | Resend API Key（用於寄送 QR 憑證）        |
+| TICKET_EMAIL_FROM        | 寄件者（例如 `Conference <noreply@...>`） |
+| INITIAL_ADMIN_PASSWORD   | 舊資料首次登入升級時使用的管理員密碼      |
+| INITIAL_STAFF_PASSWORD   | 舊資料首次登入升級時使用的工作人員密碼    |
 
 此專案目前直接透過 PostgreSQL 使用 Supabase，不需要把 Supabase
 `NEXT_PUBLIC_*`、service-role key 或 secret key 放到 Vercel。
