@@ -372,9 +372,12 @@ pnpm test
 pnpm test -- checkin
 pnpm test -- session-updates
 pnpm test -- api-http.integration
+pnpm test:ui
 ```
 
 `api-http.integration` 會在本機預設使用 `nuxt dev` 啟動測試伺服器；在 CI（`CI=true`）會自動改用 `nuxt build + nuxt preview`，降低環境差異造成的不穩定。
+
+`test:ui` 使用 Playwright（Chromium mobile viewport）驗證登入、重複報到防呆與查詢同名時的公司顯示，並在每次執行時以 `nuxt build + nuxt preview` 啟動全新測試伺服器，降低資料與狀態殘留造成的不穩定。
 
 如需對真實 PostgreSQL 驗證 Prisma 原子報到，可設定：
 
@@ -403,3 +406,4 @@ pnpm build
 - 已在 [ci.yml](/Users/leo/Repos/conference-checkin/.github/workflows/ci.yml) 啟用 GitHub Actions。
 - `quality` job 會執行：format check、lint、unit/domain tests（不含 HTTP integration）、build。
 - `api-integration` job 會獨立執行 `pnpm test -- api-http.integration`（CI 模式下自動使用 `nuxt build + nuxt preview`）。
+- `ui-e2e` job 會安裝 Playwright Chromium，並執行 `pnpm test:ui`。
