@@ -9,6 +9,14 @@ import { useAgenda } from '~/composables/useAgenda'
 import { useStaffAuth } from '~/composables/useStaffAuth'
 
 type ViewMode = 'agenda' | 'checkin' | 'updates' | 'import' | 'directory'
+const VIEW_MODE_STORAGE_KEY = 'conference-checkin-view-mode-v1'
+const viewModes: ViewMode[] = [
+  'agenda',
+  'checkin',
+  'updates',
+  'import',
+  'directory'
+]
 
 const viewMode = ref<ViewMode>('agenda')
 const agenda = useAgenda()
@@ -29,9 +37,17 @@ watch(canImportAttendees, (value) => {
 })
 
 onMounted(async () => {
+  const savedViewMode = localStorage.getItem(VIEW_MODE_STORAGE_KEY)
+  if (savedViewMode && viewModes.includes(savedViewMode as ViewMode)) {
+    viewMode.value = savedViewMode as ViewMode
+  }
   await Promise.all([agenda.start(), auth.refresh()])
 })
 onBeforeUnmount(agenda.stop)
+
+watch(viewMode, (value) => {
+  localStorage.setItem(VIEW_MODE_STORAGE_KEY, value)
+})
 </script>
 
 <template>
