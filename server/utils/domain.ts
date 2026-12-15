@@ -166,6 +166,10 @@ export function searchAttendees(query: string): Attendee[] {
   })
 }
 
+export function findAttendeeById(attendeeId: string): Attendee | null {
+  return attendees.get(attendeeId) ?? null
+}
+
 export function createOnSiteAttendee(
   input: CreateOnSiteAttendeeInput
 ): Attendee {

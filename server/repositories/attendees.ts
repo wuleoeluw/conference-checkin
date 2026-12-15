@@ -5,6 +5,7 @@ import type {
 import {
   cancelAttendee,
   createOnSiteAttendee,
+  findAttendeeById,
   previewImportedAttendees,
   replaceAttendee,
   searchAttendees,
@@ -36,6 +37,16 @@ export async function findAttendees(query: string): Promise<Attendee[]> {
     orderBy: { createdAt: 'asc' }
   })
   return attendees.map(toAttendee)
+}
+
+export async function findAttendee(
+  attendeeId: string
+): Promise<Attendee | null> {
+  if (!usesPrisma()) return findAttendeeById(attendeeId)
+  const attendee = await getPrismaClient().attendee.findUnique({
+    where: { id: attendeeId }
+  })
+  return attendee ? toAttendee(attendee) : null
 }
 
 export async function registerOnSiteAttendee(

@@ -1,5 +1,6 @@
 export {
   cancelRegisteredAttendee,
+  findAttendee,
   findAttendees,
   importAttendees,
   previewAttendeeImport,
