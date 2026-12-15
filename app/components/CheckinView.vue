@@ -253,11 +253,12 @@ onBeforeUnmount(() => {
           />
         </label>
         <label>
-          公司名稱（選填）
+          公司名稱
           <input
             v-model="onSiteForm.companyName"
             type="text"
             autocomplete="organization"
+            required
           />
         </label>
         <label>

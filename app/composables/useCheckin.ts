@@ -201,6 +201,12 @@ export function useCheckin() {
   }
 
   async function registerOnSite(): Promise<void> {
+    if (!onSiteForm.companyName.trim()) {
+      checkinMessage.value = '公司名稱為必填，請先輸入。'
+      checkinMessageType.value = 'error'
+      return
+    }
+
     registering.value = true
     registeredAttendee.value = null
     clearMessage()
