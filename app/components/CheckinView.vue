@@ -32,13 +32,34 @@ const {
   cancelRegistration
 } = useCheckin()
 
+function closeReplacementModal(): void {
+  replacingAttendee.value = null
+}
+
+function closeTicketModal(): void {
+  ticketAttendee.value = null
+}
+
+function handleKeydown(event: KeyboardEvent): void {
+  if (event.key !== 'Escape') return
+  if (ticketAttendee.value) {
+    closeTicketModal()
+    return
+  }
+  if (replacingAttendee.value) {
+    closeReplacementModal()
+  }
+}
+
 onMounted(() => {
   loadQueue()
   void syncQueuedCheckins()
   window.addEventListener('online', syncQueuedCheckins)
+  window.addEventListener('keydown', handleKeydown)
 })
 onBeforeUnmount(() => {
   window.removeEventListener('online', syncQueuedCheckins)
+  window.removeEventListener('keydown', handleKeydown)
 })
 </script>
 
@@ -178,63 +199,6 @@ onBeforeUnmount(() => {
       沒有符合的參加者。
     </p>
 
-    <section v-if="replacingAttendee" class="replacement-section">
-      <div class="section-heading">
-        <p class="eyebrow">同公司更換參加者</p>
-        <h2>更換 {{ replacingAttendee.name }}</h2>
-      </div>
-      <p class="replacement-note">
-        公司維持為 {{ replacingAttendee.companyName || '未填公司名稱' }}，
-        原報名資料與換人紀錄會保留。
-      </p>
-      <form class="onsite-form" @submit.prevent="replaceSelectedAttendee">
-        <label>
-          新參加者姓名
-          <input
-            v-model="replacementForm.name"
-            type="text"
-            autocomplete="name"
-            required
-          />
-        </label>
-        <label>
-          手機
-          <input
-            v-model="replacementForm.mobile"
-            type="tel"
-            inputmode="tel"
-            autocomplete="tel"
-            required
-          />
-        </label>
-        <label>
-          Email（選填）
-          <input
-            v-model="replacementForm.email"
-            type="email"
-            autocomplete="email"
-          />
-        </label>
-        <label>
-          更換原因（選填）
-          <input v-model="replacementForm.reason" type="text" />
-        </label>
-        <div class="form-actions">
-          <button type="submit" :disabled="replacing">
-            {{ replacing ? '處理中' : '確認更換並報到' }}
-          </button>
-          <button
-            type="button"
-            class="secondary-action"
-            :disabled="replacing"
-            @click="replacingAttendee = null"
-          >
-            取消
-          </button>
-        </div>
-      </form>
-    </section>
-
     <section class="onsite-section">
       <div class="section-heading">
         <div>
@@ -289,8 +253,102 @@ onBeforeUnmount(() => {
           產生報到憑證
         </button>
       </article>
-      <TicketPreview v-if="ticketAttendee" :attendee="ticketAttendee" />
     </section>
+
+    <div
+      v-if="replacingAttendee"
+      class="modal-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-label="更換參加者"
+      @click.self="closeReplacementModal"
+    >
+      <section class="replacement-section modal-card">
+        <button
+          type="button"
+          class="modal-close"
+          aria-label="關閉更換參加者視窗"
+          @click="closeReplacementModal"
+        >
+          ×
+        </button>
+        <div class="section-heading">
+          <p class="eyebrow">同公司更換參加者</p>
+          <h2>更換 {{ replacingAttendee.name }}</h2>
+        </div>
+        <p class="replacement-note">
+          公司維持為 {{ replacingAttendee.companyName || '未填公司名稱' }}，
+          原報名資料與換人紀錄會保留。
+        </p>
+        <form class="onsite-form" @submit.prevent="replaceSelectedAttendee">
+          <label>
+            新參加者姓名
+            <input
+              v-model="replacementForm.name"
+              type="text"
+              autocomplete="name"
+              required
+            />
+          </label>
+          <label>
+            手機
+            <input
+              v-model="replacementForm.mobile"
+              type="tel"
+              inputmode="tel"
+              autocomplete="tel"
+              required
+            />
+          </label>
+          <label>
+            Email（選填）
+            <input
+              v-model="replacementForm.email"
+              type="email"
+              autocomplete="email"
+            />
+          </label>
+          <label>
+            更換原因（選填）
+            <input v-model="replacementForm.reason" type="text" />
+          </label>
+          <div class="form-actions">
+            <button type="submit" :disabled="replacing">
+              {{ replacing ? '處理中' : '確認更換並報到' }}
+            </button>
+            <button
+              type="button"
+              class="secondary-action"
+              :disabled="replacing"
+              @click="closeReplacementModal"
+            >
+              取消
+            </button>
+          </div>
+        </form>
+      </section>
+    </div>
+
+    <div
+      v-if="ticketAttendee"
+      class="modal-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-label="QR 憑證預覽"
+      @click.self="closeTicketModal"
+    >
+      <div class="modal-card">
+        <button
+          type="button"
+          class="modal-close"
+          aria-label="關閉 QR 憑證視窗"
+          @click="closeTicketModal"
+        >
+          ×
+        </button>
+        <TicketPreview :attendee="ticketAttendee" />
+      </div>
+    </div>
   </section>
 </template>
 
@@ -528,6 +586,43 @@ button:disabled {
   color: #fff;
   background: #1f6f4a;
   font-weight: 800;
+}
+
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgb(23 32 51 / 48%);
+}
+
+.modal-card {
+  position: relative;
+  width: min(100%, 520px);
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+}
+
+.modal-card.replacement-section {
+  margin-top: 0;
+}
+
+.modal-close {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 999px;
+  color: #24324a;
+  background: #edf1f7;
+  font-size: 24px;
+  line-height: 1;
+  cursor: pointer;
+  z-index: 1;
 }
 
 @media (max-width: 420px) {
