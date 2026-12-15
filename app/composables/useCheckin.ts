@@ -129,9 +129,19 @@ export function useCheckin() {
       if (response.data.log.result === 'success') {
         checkinMessage.value = `${response.data.attendee?.name ?? '參加者'} 報到成功`
         checkinMessageType.value = 'success'
+        checkinCode.value = ''
+        if (channel === 'name' || channel === 'mobile') {
+          searchQuery.value = ''
+          searchResults.value = []
+        }
       } else if (response.data.log.result === 'duplicate') {
         checkinMessage.value = `${response.data.attendee?.name ?? '參加者'} 已完成報到，不可重複報到`
         checkinMessageType.value = 'duplicate'
+        checkinCode.value = ''
+        if (channel === 'name' || channel === 'mobile') {
+          searchQuery.value = ''
+          searchResults.value = []
+        }
       }
     } catch (error) {
       const statusCode =
@@ -150,6 +160,11 @@ export function useCheckin() {
         queueCheckin(code, channel)
         checkinMessage.value = '網路中斷，報到已暫存，恢復連線後會自動送出。'
         checkinMessageType.value = 'duplicate'
+        checkinCode.value = ''
+        if (channel === 'name' || channel === 'mobile') {
+          searchQuery.value = ''
+          searchResults.value = []
+        }
       }
     } finally {
       checkingIn.value = false
