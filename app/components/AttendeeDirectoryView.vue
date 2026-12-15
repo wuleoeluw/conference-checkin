@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TicketPreview from '~/components/TicketPreview.vue'
 import type { Attendee } from '~/types/conference'
 import { readableApiError } from '~/utils/api-error'
 
@@ -11,6 +12,7 @@ const checkin = ref<CheckinFilter>('all')
 const attendees = ref<Attendee[]>([])
 const loading = ref(false)
 const errorMessage = ref('')
+const ticketAttendee = ref<Attendee | null>(null)
 
 function statusLabel(value: Attendee['status']): string {
   if (value === 'registered') return '有效報名'
@@ -19,8 +21,16 @@ function statusLabel(value: Attendee['status']): string {
 }
 
 function checkinLabel(attendee: Attendee): string {
+  if (attendee.status === 'cancelled') return '已取消'
+  if (attendee.status === 'replaced') return '已更換'
   if (!attendee.checkinAt) return '未報到'
-  return `已報到 · ${new Date(attendee.checkinAt).toLocaleString('zh-TW')}`
+  return '已報到'
+}
+
+function checkinBadgeClass(attendee: Attendee): string {
+  if (attendee.status === 'cancelled') return 'cancelled'
+  if (attendee.status === 'replaced') return 'replaced'
+  return attendee.checkinAt ? 'checked-in' : 'not-checked-in'
 }
 
 async function loadDirectory(): Promise<void> {
@@ -109,16 +119,29 @@ onMounted(() => {
         :key="attendee.id"
         class="attendee-card"
       >
-        <h3>{{ attendee.name }}</h3>
+        <div class="card-title-row">
+          <h3>{{ attendee.name }}</h3>
+          <span class="checkin-badge" :class="checkinBadgeClass(attendee)">
+            {{ checkinLabel(attendee) }}
+          </span>
+        </div>
         <p>{{ attendee.companyName || '未填公司名稱' }}</p>
         <p>{{ attendee.mobile }} · {{ attendee.registrationCode }}</p>
         <p>Email：{{ attendee.email || '未填' }}</p>
         <p>名單：{{ statusLabel(attendee.status) }}</p>
-        <p>{{ checkinLabel(attendee) }}</p>
-        <p>QR：{{ attendee.ticketQrCode ? '已產生' : '未產生' }}</p>
+        <p v-if="attendee.checkinAt">
+          報到時間：{{ new Date(attendee.checkinAt).toLocaleString('zh-TW') }}
+        </p>
+        <div class="card-actions">
+          <button type="button" @click="ticketAttendee = attendee">
+            查看 QR 憑證
+          </button>
+        </div>
       </article>
     </div>
     <p v-else-if="!loading" class="empty-state">目前沒有符合條件的名單。</p>
+
+    <TicketPreview v-if="ticketAttendee" :attendee="ticketAttendee" />
   </section>
 </template>
 
@@ -190,15 +213,63 @@ onMounted(() => {
   background: #fff;
 }
 
+.card-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .attendee-card h3,
 .attendee-card p {
   margin: 0;
+}
+
+.checkin-badge {
+  padding: 4px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.checkin-badge.checked-in {
+  color: #155d3b;
+  background: #daf4e5;
+}
+
+.checkin-badge.not-checked-in {
+  color: #805400;
+  background: #fff1c7;
+}
+
+.checkin-badge.cancelled {
+  color: #8f1d2c;
+  background: #ffe2e5;
+}
+
+.checkin-badge.replaced {
+  color: #4a2d8d;
+  background: #ece1ff;
 }
 
 .attendee-card p {
   margin-top: 5px;
   color: #69738a;
   font-size: 13px;
+}
+
+.card-actions {
+  margin-top: 10px;
+}
+
+.card-actions button {
+  min-height: 36px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 9px;
+  color: #fff;
+  background: #1f6f4a;
+  font-weight: 800;
 }
 
 .empty-state {
