@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process'
+import { createHmac } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
@@ -7,6 +8,8 @@ const baseUrl = `http://127.0.0.1:${port}`
 let server: ChildProcess
 const startsInPreviewMode =
   process.env.CI === 'true' || process.env.NUXT_API_TEST_MODE === 'preview'
+const sessionSecret =
+  process.env.AUTH_SESSION_SECRET || 'local-development-session-secret'
 
 async function runCommand(command: string, args: string[]): Promise<void> {
   const task = spawn(command, args, {
@@ -46,6 +49,38 @@ function sessionCookie(response: Response): string {
   const setCookie = response.headers.get('set-cookie')
   if (!setCookie) throw new Error('Login response did not set a session cookie')
   return setCookie.split(';', 1)[0]
+}
+
+function signSession(value: string): string {
+  return createHmac('sha256', sessionSecret).update(value).digest('base64url')
+}
+
+function forgedSessionCookie(staff: {
+  id: string
+  name: string
+  role: 'admin' | 'staff'
+}): string {
+  const payload = Buffer.from(
+    JSON.stringify({
+      ...staff,
+      expiresAt: Date.now() + 60 * 60 * 1000
+    })
+  ).toString('base64url')
+  return `conference_staff_session=${payload}.${signSession(payload)}`
+}
+
+async function loginAs(
+  credentials: { email: string; password: string } = {
+    email: 'staff-001@local.invalid',
+    password: 'staff1234'
+  }
+): Promise<string> {
+  const login = await jsonRequest('/api/auth/login', {
+    method: 'POST',
+    body: credentials
+  })
+  expect(login.response.status).toBe(200)
+  return sessionCookie(login.response)
 }
 
 async function jsonRequest(
@@ -128,6 +163,54 @@ describe.sequential('existing HTTP APIs', () => {
     expect((me.data as { data: { id: string } }).data.id).toBe('staff-001')
   })
 
+  it('enforces permission matrix for import and session update publishing', async () => {
+    const staffCookie = await loginAs()
+
+    const previewByStaff = await jsonRequest('/api/import/attendees/preview', {
+      method: 'POST',
+      cookie: staffCookie,
+      body: { csv: 'name,company_name,mobile\n王小明,星辰科技,0911222333' }
+    })
+    expect(previewByStaff.response.status).toBe(403)
+
+    const importByStaff = await jsonRequest('/api/import/attendees', {
+      method: 'POST',
+      cookie: staffCookie,
+      body: { csv: 'name,company_name,mobile\n王小明,星辰科技,0911222333' }
+    })
+    expect(importByStaff.response.status).toBe(403)
+
+    const adminCookie = await loginAs({
+      email: 'admin@conference.local',
+      password: 'admin1234'
+    })
+    const previewByAdmin = await jsonRequest('/api/import/attendees/preview', {
+      method: 'POST',
+      cookie: adminCookie,
+      body: { csv: 'name,company_name,mobile\n王小明,星辰科技,0911222333' }
+    })
+    expect(previewByAdmin.response.status).toBe(200)
+
+    const unauthorizedPublisherCookie = forgedSessionCookie({
+      id: 'staff-999',
+      name: 'Unauthorized Staff',
+      role: 'staff'
+    })
+    const publishByUnauthorizedStaff = await jsonRequest(
+      '/api/session-updates',
+      {
+        method: 'POST',
+        cookie: unauthorizedPublisherCookie,
+        body: {
+          sessionId: 'sess-001',
+          updateType: 'notice',
+          payload: { message: 'Temporary notice' }
+        }
+      }
+    )
+    expect(publishByUnauthorizedStaff.response.status).toBe(403)
+  })
+
   it('rejects protected APIs without a session', async () => {
     const search = await jsonRequest('/api/attendees/search?q=王')
     expect(search.response.status).toBe(401)
@@ -200,14 +283,7 @@ describe.sequential('existing HTTP APIs', () => {
   })
 
   it('supports on-site registration, search, and venue occupancy updates', async () => {
-    const login = await jsonRequest('/api/auth/login', {
-      method: 'POST',
-      body: {
-        email: 'staff-001@local.invalid',
-        password: 'staff1234'
-      }
-    })
-    const cookie = sessionCookie(login.response)
+    const cookie = await loginAs()
 
     const registered = await jsonRequest('/api/attendees/on-site', {
       method: 'POST',
@@ -248,14 +324,7 @@ describe.sequential('existing HTTP APIs', () => {
   })
 
   it('publishes and replays session updates', async () => {
-    const login = await jsonRequest('/api/auth/login', {
-      method: 'POST',
-      body: {
-        email: 'staff-001@local.invalid',
-        password: 'staff1234'
-      }
-    })
-    const cookie = sessionCookie(login.response)
+    const cookie = await loginAs()
 
     const published = await jsonRequest('/api/session-updates', {
       method: 'POST',
@@ -279,5 +348,130 @@ describe.sequential('existing HTTP APIs', () => {
       `/api/session-updates?since=${updateId}`
     )
     expect((noNewUpdates.data as { data: Array<unknown> }).data).toHaveLength(0)
+  })
+
+  it('replays missed session updates after reconnect via since cursor', async () => {
+    const cookie = await loginAs()
+    const first = await jsonRequest('/api/session-updates', {
+      method: 'POST',
+      cookie,
+      body: {
+        sessionId: 'sess-001',
+        updateType: 'notice',
+        payload: { message: `first-${Date.now()}` }
+      }
+    })
+    const firstId = (first.data as { data: { id: number } }).data.id
+
+    const second = await jsonRequest('/api/session-updates', {
+      method: 'POST',
+      cookie,
+      body: {
+        sessionId: 'sess-002',
+        updateType: 'notice',
+        payload: { message: `second-${Date.now()}` }
+      }
+    })
+    const secondId = (second.data as { data: { id: number } }).data.id
+    expect(secondId).toBeGreaterThan(firstId)
+    const replayed = await jsonRequest(`/api/session-updates?since=${firstId}`)
+    expect(replayed.response.status).toBe(200)
+    const updates = (replayed.data as { data: Array<{ id: number }> }).data
+    expect(updates).toContainEqual(expect.objectContaining({ id: secondId }))
+    expect(updates).not.toContainEqual(expect.objectContaining({ id: firstId }))
+  })
+
+  it('maps attendee replacement and cancellation API error states', async () => {
+    const cookie = await loginAs()
+    const unknownCancel = await jsonRequest(
+      '/api/attendees/att-unknown/cancel',
+      {
+        method: 'POST',
+        cookie
+      }
+    )
+    expect(unknownCancel.response.status).toBe(404)
+
+    const unknownReplace = await jsonRequest(
+      '/api/attendees/att-unknown/replace',
+      {
+        method: 'POST',
+        cookie,
+        body: { name: '測試換人', mobile: '0911222333' }
+      }
+    )
+    expect(unknownReplace.response.status).toBe(404)
+
+    const replacementTarget = await jsonRequest('/api/attendees/on-site', {
+      method: 'POST',
+      cookie,
+      body: {
+        name: `更換原始-${Date.now()}`,
+        companyName: '換人測試公司',
+        mobile: `09${(Date.now() + 7).toString().slice(-8)}`
+      }
+    })
+    expect(replacementTarget.response.status).toBe(200)
+    const attendeeId = (replacementTarget.data as { data: { id: string } }).data
+      .id
+
+    const replaced = await jsonRequest(`/api/attendees/${attendeeId}/replace`, {
+      method: 'POST',
+      cookie,
+      body: { name: '替換後參加者', mobile: '0999888777' }
+    })
+    expect(replaced.response.status).toBe(200)
+
+    const replaceAgain = await jsonRequest(
+      `/api/attendees/${attendeeId}/replace`,
+      {
+        method: 'POST',
+        cookie,
+        body: { name: '再次替換', mobile: '0988777666' }
+      }
+    )
+    expect(replaceAgain.response.status).toBe(409)
+
+    const cancelReplaced = await jsonRequest(
+      `/api/attendees/${attendeeId}/cancel`,
+      {
+        method: 'POST',
+        cookie
+      }
+    )
+    expect(cancelReplaced.response.status).toBe(409)
+
+    const cancelCheckedInTarget = await jsonRequest('/api/attendees/on-site', {
+      method: 'POST',
+      cookie,
+      body: {
+        name: `取消限制-${Date.now()}`,
+        companyName: '取消測試公司',
+        mobile: `09${(Date.now() + 17).toString().slice(-8)}`
+      }
+    })
+    const checkinCode = (
+      cancelCheckedInTarget.data as { data: { registrationCode: string } }
+    ).data.registrationCode
+    await jsonRequest('/api/checkins', {
+      method: 'POST',
+      cookie,
+      body: {
+        registrationCode: checkinCode,
+        channel: 'qr',
+        counterId: 'counter-1'
+      }
+    })
+    const checkedInAttendeeId = (
+      cancelCheckedInTarget.data as { data: { id: string } }
+    ).data.id
+    const cancelCheckedIn = await jsonRequest(
+      `/api/attendees/${checkedInAttendeeId}/cancel`,
+      {
+        method: 'POST',
+        cookie
+      }
+    )
+    expect(cancelCheckedIn.response.status).toBe(409)
   })
 })
