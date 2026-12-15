@@ -274,11 +274,14 @@ onBeforeUnmount(() => {
         </button>
         <div class="section-heading">
           <p class="eyebrow">同公司更換參加者</p>
-          <h2>更換 {{ replacingAttendee.name }}</h2>
+          <h2>更換作業</h2>
         </div>
+        <p class="replacement-target">
+          目前更換對象：{{ replacingAttendee.name }}
+        </p>
         <p class="replacement-note">
-          公司維持為 {{ replacingAttendee.companyName || '未填公司名稱' }}，
-          原報名資料與換人紀錄會保留。
+          公司將維持「{{ replacingAttendee.companyName || '未填公司名稱' }}」，
+          並保留原報名與換人紀錄。
         </p>
         <form class="onsite-form" @submit.prevent="replaceSelectedAttendee">
           <label>
@@ -543,6 +546,13 @@ button:disabled {
   color: #69738a;
   font-size: 14px;
   line-height: 1.5;
+}
+
+.replacement-target {
+  margin: 10px 0 0;
+  color: #172033;
+  font-size: 15px;
+  font-weight: 700;
 }
 
 .onsite-form {
