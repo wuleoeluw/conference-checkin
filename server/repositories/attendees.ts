@@ -6,6 +6,7 @@ import {
   cancelAttendee,
   createOnSiteAttendee,
   findAttendeeById,
+  listAttendees,
   previewImportedAttendees,
   replaceAttendee,
   searchAttendees,
@@ -15,6 +16,7 @@ import { getPrismaClient, usesPrisma } from '../utils/prisma'
 import type {
   CreateAttendeeInput,
   ImportPreviewItem,
+  ListAttendeeFilters,
   ReplaceAttendeeInput
 } from './contracts'
 import {
@@ -47,6 +49,33 @@ export async function findAttendee(
     where: { id: attendeeId }
   })
   return attendee ? toAttendee(attendee) : null
+}
+
+export async function listAttendeeDirectory(
+  filters: ListAttendeeFilters
+): Promise<Attendee[]> {
+  if (!usesPrisma()) return listAttendees(filters)
+
+  const query = filters.query?.trim()
+  const attendees = await getPrismaClient().attendee.findMany({
+    where: {
+      ...(filters.status ? { status: filters.status } : {}),
+      ...(filters.checkin === 'checked_in' ? { checkinAt: { not: null } } : {}),
+      ...(filters.checkin === 'not_checked_in' ? { checkinAt: null } : {}),
+      ...(query
+        ? {
+            OR: [
+              { name: { contains: query, mode: 'insensitive' } },
+              { companyName: { contains: query, mode: 'insensitive' } },
+              { mobile: { contains: query } },
+              { registrationCode: { contains: query } }
+            ]
+          }
+        : {})
+    },
+    orderBy: { createdAt: 'asc' }
+  })
+  return attendees.map(toAttendee)
 }
 
 export async function registerOnSiteAttendee(

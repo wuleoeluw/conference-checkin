@@ -2,6 +2,7 @@ export {
   cancelRegisteredAttendee,
   findAttendee,
   findAttendees,
+  listAttendeeDirectory,
   importAttendees,
   previewAttendeeImport,
   registerOnSiteAttendee,

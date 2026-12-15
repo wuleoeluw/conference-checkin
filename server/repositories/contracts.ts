@@ -1,4 +1,5 @@
 import type {
+  AttendeeStatus,
   CheckinChannel,
   SessionUpdateType
 } from '../../shared/types/conference'
@@ -34,6 +35,12 @@ export interface CheckinInput {
   channel: CheckinChannel
   counterId: string
   operatorId: string
+}
+
+export interface ListAttendeeFilters {
+  query?: string
+  status?: AttendeeStatus
+  checkin?: 'checked_in' | 'not_checked_in'
 }
 
 export interface CreateSessionUpdateInput {

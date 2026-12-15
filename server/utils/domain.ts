@@ -34,6 +34,12 @@ interface CreateOnSiteAttendeeInput {
   email?: string | null
 }
 
+interface ListAttendeeFilters {
+  query?: string
+  status?: Attendee['status']
+  checkin?: 'checked_in' | 'not_checked_in'
+}
+
 const seedAttendees: Attendee[] = [
   {
     id: 'att-001',
@@ -162,6 +168,25 @@ export function searchAttendees(query: string): Attendee[] {
       : attendee.mobile.includes(normalized)
     return (
       nameMatched || mobileMatched || attendee.registrationCode === normalized
+    )
+  })
+}
+
+export function listAttendees(filters: ListAttendeeFilters = {}): Attendee[] {
+  const query = filters.query?.trim()
+  return Array.from(attendees.values()).filter((attendee) => {
+    if (filters.status && attendee.status !== filters.status) return false
+    if (filters.checkin === 'checked_in' && !attendee.checkinAt) return false
+    if (filters.checkin === 'not_checked_in' && attendee.checkinAt) {
+      return false
+    }
+    if (!query) return true
+
+    return (
+      attendee.name.includes(query) ||
+      attendee.companyName.includes(query) ||
+      attendee.mobile.includes(query) ||
+      attendee.registrationCode.includes(query)
     )
   })
 }

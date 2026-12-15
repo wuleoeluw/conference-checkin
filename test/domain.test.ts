@@ -5,6 +5,7 @@ import {
   checkInByRegistrationCode,
   createSessionUpdate,
   listSessions,
+  listAttendees,
   listSessionUpdates,
   replaceAttendee,
   updateVenueOccupied,
@@ -113,6 +114,30 @@ describe('attendee replacement', () => {
 describe('attendee cancellation', () => {
   beforeEach(() => {
     __resetInMemoryDataForTests()
+  })
+
+  describe('attendee directory filtering', () => {
+    beforeEach(() => {
+      __resetInMemoryDataForTests()
+    })
+
+    it('filters by check-in state and status', () => {
+      checkInByRegistrationCode({
+        registrationCode: 'REG-2026-001',
+        channel: 'qr',
+        counterId: 'counter-1',
+        operatorId: 'staff-001'
+      })
+      cancelAttendee('att-002')
+
+      expect(listAttendees({ checkin: 'checked_in' })).toHaveLength(1)
+      expect(listAttendees({ status: 'cancelled' })).toHaveLength(1)
+      expect(
+        listAttendees({ query: '星辰', checkin: 'checked_in' }).map(
+          (attendee) => attendee.id
+        )
+      ).toEqual(['att-001'])
+    })
   })
 
   it('prevents a cancelled attendee from checking in', () => {
