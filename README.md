@@ -186,6 +186,7 @@
 ### 櫃台與管理端
 
 - 工作人員 Email／密碼登入、HttpOnly session cookie 及登出。
+- Admin 可查閱完整名單（含報到狀態、QR code、Email），staff 維持查詢式作業。
 - QR 相機掃描、報名編號輸入、姓名或手機查詢。
 - 同名參加者顯示公司名稱，並防止同票重複報到。
 - 現場臨時報名；報名後可直接報到。
@@ -229,6 +230,7 @@
 | POST  | /api/auth/logout                | 登出並清除 session                     | session          |
 | POST  | /api/import/attendees/preview   | 驗證 CSV，回傳新增／更新／衝突預覽     | admin            |
 | POST  | /api/import/attendees           | 新增或同步報名名單（CSV）              | admin            |
+| GET   | /api/attendees                  | Admin 名單查閱（可依狀態/報到篩選）    | admin            |
 | GET   | /api/attendees/search?q=        | 依姓名或手機末三碼查詢參加者           | staff            |
 | POST  | /api/checkins                   | 報到（防重複）                         | staff            |
 | POST  | /api/attendees/on-site          | 現場臨時報名                           | staff            |
@@ -278,6 +280,7 @@
 
 - Email 寄送 QR code 可由工作人員手動觸發；本專案未實作批次寄送、排程重試與寄送監控後台。
 - 現場報名必填姓名、公司名稱、手機；Email 選填。
+- 名單總覽僅限 admin；staff 不提供全量瀏覽，避免非必要個資曝露。
 - 換人保留原參加者並建立稽核紀錄；已更換、取消或報到者不得再次依原流程換人／取消。
 - 「接近滿場」採 85% 門檻；場地人數由現場人員更新，不推導為全會場報到人數。
 - 離線報到會保留在瀏覽器 localStorage，恢復連線後以既有原子報到規則同步。
