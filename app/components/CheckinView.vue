@@ -602,7 +602,11 @@ button:disabled {
   position: relative;
   width: min(100%, 520px);
   max-height: calc(100vh - 32px);
+  padding: 18px;
   overflow: auto;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 16px 40px rgb(23 32 51 / 24%);
 }
 
 .modal-card.replacement-section {
