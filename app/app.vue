@@ -14,9 +14,16 @@ const viewMode = ref<ViewMode>('agenda')
 const agenda = useAgenda()
 const auth = useStaffAuth()
 const canViewDirectory = computed(() => auth.staff.value?.role === 'admin')
+const canImportAttendees = computed(() => auth.staff.value?.role === 'admin')
 
 watch(canViewDirectory, (value) => {
   if (!value && viewMode.value === 'directory') {
+    viewMode.value = 'agenda'
+  }
+})
+
+watch(canImportAttendees, (value) => {
+  if (!value && viewMode.value === 'import') {
     viewMode.value = 'agenda'
   }
 })
@@ -54,6 +61,7 @@ onBeforeUnmount(agenda.stop)
         發布異動
       </button>
       <button
+        v-if="canImportAttendees"
         type="button"
         :class="{ active: viewMode === 'import' }"
         @click="viewMode = 'import'"
@@ -76,7 +84,7 @@ onBeforeUnmount(agenda.stop)
     </div>
 
     <CheckinView v-if="viewMode === 'checkin' && auth.staff.value" />
-    <ImportView v-else-if="viewMode === 'import' && auth.staff.value" />
+    <ImportView v-else-if="viewMode === 'import' && canImportAttendees" />
     <AttendeeDirectoryView
       v-else-if="viewMode === 'directory' && canViewDirectory"
     />
