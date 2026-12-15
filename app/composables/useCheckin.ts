@@ -154,50 +154,50 @@ export function useCheckin() {
     } finally {
       checkingIn.value = false
     }
+  }
 
-    async function syncQueuedCheckins(): Promise<void> {
-      if (
-        !navigator.onLine ||
-        syncingQueue.value ||
-        !queuedCheckins.value.length
-      ) {
-        return
-      }
-      syncingQueue.value = true
-      const pending = [...queuedCheckins.value]
-      for (const item of pending) {
-        try {
-          const response = await $fetch<{
-            data: { log: { result: string }; attendee: Attendee | null }
-          }>('/api/checkins', {
-            method: 'POST',
-            body: {
-              registrationCode: item.registrationCode,
-              channel: item.channel,
-              counterId: item.counterId
-            }
-          })
-          if (
-            response.data.log.result === 'success' ||
-            response.data.log.result === 'duplicate'
-          ) {
-            queuedCheckins.value = queuedCheckins.value.filter(
-              (queued) => queued.id !== item.id
-            )
-            saveQueue()
-          }
-        } catch {
-          // Keep failed entries for the next online event.
-        }
-      }
-      syncingQueue.value = false
-      checkinMessage.value = queuedCheckins.value.length
-        ? `仍有 ${queuedCheckins.value.length} 筆報到等待同步。`
-        : '離線暫存報到已全部同步。'
-      checkinMessageType.value = queuedCheckins.value.length
-        ? 'duplicate'
-        : 'success'
+  async function syncQueuedCheckins(): Promise<void> {
+    if (
+      !navigator.onLine ||
+      syncingQueue.value ||
+      !queuedCheckins.value.length
+    ) {
+      return
     }
+    syncingQueue.value = true
+    const pending = [...queuedCheckins.value]
+    for (const item of pending) {
+      try {
+        const response = await $fetch<{
+          data: { log: { result: string }; attendee: Attendee | null }
+        }>('/api/checkins', {
+          method: 'POST',
+          body: {
+            registrationCode: item.registrationCode,
+            channel: item.channel,
+            counterId: item.counterId
+          }
+        })
+        if (
+          response.data.log.result === 'success' ||
+          response.data.log.result === 'duplicate'
+        ) {
+          queuedCheckins.value = queuedCheckins.value.filter(
+            (queued) => queued.id !== item.id
+          )
+          saveQueue()
+        }
+      } catch {
+        // Keep failed entries for the next online event.
+      }
+    }
+    syncingQueue.value = false
+    checkinMessage.value = queuedCheckins.value.length
+      ? `仍有 ${queuedCheckins.value.length} 筆報到等待同步。`
+      : '離線暫存報到已全部同步。'
+    checkinMessageType.value = queuedCheckins.value.length
+      ? 'duplicate'
+      : 'success'
   }
 
   async function registerOnSite(): Promise<void> {
