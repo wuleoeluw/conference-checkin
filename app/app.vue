@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import AgendaView from '~/components/AgendaView.vue'
+import AttendeeDirectoryView from '~/components/AttendeeDirectoryView.vue'
 import CheckinView from '~/components/CheckinView.vue'
 import ImportView from '~/components/ImportView.vue'
 import LoginView from '~/components/LoginView.vue'
@@ -7,11 +8,18 @@ import UpdatesView from '~/components/UpdatesView.vue'
 import { useAgenda } from '~/composables/useAgenda'
 import { useStaffAuth } from '~/composables/useStaffAuth'
 
-type ViewMode = 'agenda' | 'checkin' | 'updates' | 'import'
+type ViewMode = 'agenda' | 'checkin' | 'updates' | 'import' | 'directory'
 
 const viewMode = ref<ViewMode>('agenda')
 const agenda = useAgenda()
 const auth = useStaffAuth()
+const canViewDirectory = computed(() => auth.staff.value?.role === 'admin')
+
+watch(canViewDirectory, (value) => {
+  if (!value && viewMode.value === 'directory') {
+    viewMode.value = 'agenda'
+  }
+})
 
 onMounted(async () => {
   await Promise.all([agenda.start(), auth.refresh()])
@@ -52,6 +60,14 @@ onBeforeUnmount(agenda.stop)
       >
         匯入名單
       </button>
+      <button
+        v-if="canViewDirectory"
+        type="button"
+        :class="{ active: viewMode === 'directory' }"
+        @click="viewMode = 'directory'"
+      >
+        名單查閱
+      </button>
     </nav>
 
     <div v-if="auth.staff.value" class="signed-in">
@@ -61,6 +77,9 @@ onBeforeUnmount(agenda.stop)
 
     <CheckinView v-if="viewMode === 'checkin' && auth.staff.value" />
     <ImportView v-else-if="viewMode === 'import' && auth.staff.value" />
+    <AttendeeDirectoryView
+      v-else-if="viewMode === 'directory' && canViewDirectory"
+    />
     <UpdatesView
       v-else-if="viewMode === 'updates' && auth.staff.value"
       :sessions="agenda.sessions.value"
@@ -143,7 +162,7 @@ h1 {
 
 .view-switcher {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
   gap: 6px;
   margin-bottom: 18px;
   padding: 4px;
