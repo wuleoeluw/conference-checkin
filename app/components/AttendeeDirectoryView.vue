@@ -168,9 +168,10 @@ onBeforeUnmount(() => {
         <button
           type="button"
           class="ticket-modal-close"
+          aria-label="關閉 QR 憑證視窗"
           @click="closeTicketPreview"
         >
-          關閉
+          ×
         </button>
         <TicketPreview :attendee="ticketAttendee" />
       </div>
@@ -330,18 +331,22 @@ onBeforeUnmount(() => {
 }
 
 .ticket-modal-content {
+  position: relative;
   width: min(100%, 460px);
 }
 
 .ticket-modal-close {
-  display: block;
-  min-height: 36px;
-  margin-left: auto;
-  padding: 7px 10px;
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  width: 36px;
+  height: 36px;
   border: 0;
-  border-radius: 9px;
-  color: #fff;
-  background: #24324a;
-  font-weight: 800;
+  border-radius: 999px;
+  color: #24324a;
+  background: #edf1f7;
+  font-size: 24px;
+  line-height: 1;
+  cursor: pointer;
 }
 </style>
