@@ -71,6 +71,47 @@ test('prevents duplicate check-in for the same attendee', async ({ page }) => {
   await expect(checkinMessage).toContainText('不可重複報到')
 })
 
+test('allows checking in from search results and blocks duplicate follow-up', async ({
+  page
+}) => {
+  await loginAsStaff(page)
+  const suffix = Date.now().toString().slice(-8)
+  const name = `查詢報到-${suffix}`
+  const onsiteForm = page.locator('.onsite-form')
+  const checkinMessage = page.locator('.checkin-message')
+
+  await onsiteForm.getByLabel('姓名').fill(name)
+  await onsiteForm.getByLabel('公司名稱').fill('查詢測試公司')
+  await onsiteForm.getByLabel('手機').fill(`09${suffix}`)
+  await page.getByRole('button', { name: '建立並完成報到' }).click()
+  await expect(checkinMessage).toContainText('報到成功')
+
+  await page.getByLabel('姓名或手機末三碼').fill(name)
+  await page.getByRole('button', { name: '查詢' }).click()
+  const attendeeCard = page.locator('.attendee-card', { hasText: name }).first()
+  await attendeeCard.getByRole('button', { name: '報到' }).click()
+  await expect(checkinMessage).toContainText('不可重複報到')
+})
+
+test('queues check-in while offline and syncs after reconnect', async ({
+  page
+}) => {
+  await loginAsStaff(page)
+  await page.context().setOffline(true)
+
+  await page.getByLabel('QR code 或報名編號').fill('REG-2026-002')
+  await page.locator('.code-form').getByRole('button', { name: '報到' }).click()
+  await expect(page.locator('.checkin-message')).toContainText('報到已暫存')
+  await expect(page.locator('.offline-queue')).toContainText(
+    '已暫存 1 筆離線報到'
+  )
+
+  await page.context().setOffline(false)
+  await expect(page.locator('.checkin-message')).toContainText('已全部同步', {
+    timeout: 15_000
+  })
+})
+
 test('shows company names for same-name attendee search results', async ({
   page
 }) => {
