@@ -1,0 +1,102 @@
+import type { Page } from '@playwright/test'
+import { expect, test } from '@playwright/test'
+
+async function openCheckin(page: Page): Promise<void> {
+  await page.goto('/')
+  await page.getByRole('button', { name: '櫃台報到' }).click()
+}
+
+async function waitCheckinState(page: Page): Promise<'login' | 'checkin'> {
+  const loginHeading = page.getByRole('heading', { name: '登入櫃台系統' })
+  const checkinHeading = page.getByRole('heading', { name: '櫃台報到' })
+  await expect(loginHeading.or(checkinHeading)).toBeVisible({ timeout: 15_000 })
+  return (await checkinHeading.count()) > 0 ? 'checkin' : 'login'
+}
+
+async function loginAsStaff(page: Page): Promise<void> {
+  await openCheckin(page)
+  let state = await waitCheckinState(page)
+  if (state === 'checkin') {
+    await page.getByRole('button', { name: '登出' }).click()
+    await openCheckin(page)
+    state = await waitCheckinState(page)
+  }
+  await expect(state).toBe('login')
+  await page.getByLabel('密碼').fill('staff1234')
+  await page.getByRole('button', { name: '登入' }).click()
+  await expect(page.getByRole('heading', { name: '櫃台報到' })).toBeVisible()
+}
+
+test('shows login error then allows successful login', async ({ page }) => {
+  await openCheckin(page)
+  const state = await waitCheckinState(page)
+  if (state === 'checkin') {
+    await page.getByRole('button', { name: '登出' }).click()
+    await openCheckin(page)
+    await expect(
+      page.getByRole('heading', { name: '登入櫃台系統' })
+    ).toBeVisible()
+  }
+  await page.getByLabel('密碼').fill('wrong-password')
+  await page.getByRole('button', { name: '登入' }).click()
+  await expect(page.getByRole('alert')).toContainText('Email 或密碼不正確')
+
+  await page.getByLabel('密碼').fill('staff1234')
+  await page.getByRole('button', { name: '登入' }).click()
+  await expect(page.getByRole('heading', { name: '櫃台報到' })).toBeVisible()
+  await expect(page.getByText('Staff 001')).toBeVisible()
+})
+
+test('prevents duplicate check-in for the same attendee', async ({ page }) => {
+  await loginAsStaff(page)
+  const suffix = Date.now().toString().slice(-8)
+  const onsiteForm = page.locator('.onsite-form')
+  const checkinMessage = page.locator('.checkin-message')
+
+  await onsiteForm.getByLabel('姓名').fill(`重複測試-${suffix}`)
+  await onsiteForm.getByLabel('公司名稱').fill('重複測試公司')
+  await onsiteForm.getByLabel('手機').fill(`09${suffix}`)
+  await page.getByRole('button', { name: '建立並完成報到' }).click()
+  await expect(checkinMessage).toContainText('報到成功')
+
+  const registrationText = await page
+    .locator('.registration-result p')
+    .filter({ hasText: '報名編號：' })
+    .first()
+    .innerText()
+  const registrationCode = registrationText.replace('報名編號：', '').trim()
+
+  await page.getByLabel('QR code 或報名編號').fill(registrationCode)
+  await page.locator('.code-form').getByRole('button', { name: '報到' }).click()
+  await expect(checkinMessage).toContainText('不可重複報到')
+})
+
+test('shows company names for same-name attendee search results', async ({
+  page
+}) => {
+  await loginAsStaff(page)
+  const base = Date.now().toString().slice(-8)
+  const name = `同名測試-${base}`
+  const onsiteForm = page.locator('.onsite-form')
+  const checkinMessage = page.locator('.checkin-message')
+
+  await onsiteForm.getByLabel('姓名').fill(name)
+  await onsiteForm.getByLabel('公司名稱').fill('甲公司')
+  await onsiteForm.getByLabel('手機').fill(`09${base}`)
+  await page.getByRole('button', { name: '建立並完成報到' }).click()
+  await expect(checkinMessage).toContainText('報到成功')
+
+  await onsiteForm.getByLabel('姓名').fill(name)
+  await onsiteForm.getByLabel('公司名稱').fill('乙公司')
+  await onsiteForm
+    .getByLabel('手機')
+    .fill(`09${(Number(base) + 1).toString().padStart(8, '0')}`)
+  await page.getByRole('button', { name: '建立並完成報到' }).click()
+  await expect(checkinMessage).toContainText('報到成功')
+
+  await page.getByLabel('姓名或手機末三碼').fill(name)
+  await page.getByRole('button', { name: '查詢' }).click()
+  const attendeeList = page.locator('.attendee-list')
+  await expect(attendeeList).toContainText('甲公司')
+  await expect(attendeeList).toContainText('乙公司')
+})
