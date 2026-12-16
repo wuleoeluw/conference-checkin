@@ -22,8 +22,10 @@ const form = reactive({
   message: ''
 })
 const publishing = ref(false)
-const message = ref('')
-const messageType = ref<'success' | 'error' | ''>('')
+const updateMessage = ref('')
+const updateMessageType = ref<'success' | 'error' | ''>('')
+const occupancyMessage = ref('')
+const occupancyMessageType = ref<'success' | 'error' | ''>('')
 const occupancy = reactive<Record<string, number>>({})
 const updatingVenueId = ref('')
 
@@ -57,8 +59,8 @@ function payloadForUpdate(): Record<string, unknown> {
 
 async function publishUpdate(): Promise<void> {
   publishing.value = true
-  message.value = ''
-  messageType.value = ''
+  updateMessage.value = ''
+  updateMessageType.value = ''
   try {
     const response = await $fetch<{ data: SessionUpdate }>(
       '/api/session-updates',
@@ -72,11 +74,11 @@ async function publishUpdate(): Promise<void> {
       }
     )
     emit('published', response.data)
-    message.value = '場次異動已發布，參加者端將即時收到。'
-    messageType.value = 'success'
+    updateMessage.value = '場次異動已發布，參加者端將即時收到。'
+    updateMessageType.value = 'success'
   } catch (error) {
-    message.value = readableApiError(error, '發布異動失敗，請重試。')
-    messageType.value = 'error'
+    updateMessage.value = readableApiError(error, '發布異動失敗，請重試。')
+    updateMessageType.value = 'error'
   } finally {
     publishing.value = false
   }
@@ -84,8 +86,8 @@ async function publishUpdate(): Promise<void> {
 
 async function updateOccupancy(venue: Venue): Promise<void> {
   updatingVenueId.value = venue.id
-  message.value = ''
-  messageType.value = ''
+  occupancyMessage.value = ''
+  occupancyMessageType.value = ''
   try {
     const response = await $fetch<{ data: Venue }>(
       `/api/venues/${venue.id}/occupancy`,
@@ -94,15 +96,15 @@ async function updateOccupancy(venue: Venue): Promise<void> {
         body: { occupied: Number(occupancy[venue.id] ?? venue.occupied) }
       }
     )
-    message.value = `${response.data.name} 人數已更新。`
-    messageType.value = 'success'
+    occupancyMessage.value = `${response.data.name} 人數已更新。`
+    occupancyMessageType.value = 'success'
     emit('occupancy-updated', {
       venue: response.data,
       updatedAt: new Date().toISOString()
     })
   } catch (error) {
-    message.value = readableApiError(error, '更新人數失敗，請重試。')
-    messageType.value = 'error'
+    occupancyMessage.value = readableApiError(error, '更新人數失敗，請重試。')
+    occupancyMessageType.value = 'error'
   } finally {
     updatingVenueId.value = ''
   }
@@ -182,6 +184,15 @@ function formatTime(value: string): string {
       <button type="submit" :disabled="publishing || !sessions.length">
         {{ publishing ? '發布中' : '確認發布' }}
       </button>
+      <p
+        v-if="updateMessage"
+        class="action-message"
+        :class="updateMessageType"
+        role="status"
+        aria-live="polite"
+      >
+        {{ updateMessage }}
+      </p>
     </form>
 
     <section class="occupancy-editor" aria-labelledby="occupancy-editor-title">
@@ -189,6 +200,15 @@ function formatTime(value: string): string {
         <p class="eyebrow">現場即時狀態</p>
         <h2 id="occupancy-editor-title">更新各廳人數</h2>
       </div>
+      <p
+        v-if="occupancyMessage"
+        class="action-message occupancy-message"
+        :class="occupancyMessageType"
+        role="status"
+        aria-live="polite"
+      >
+        {{ occupancyMessage }}
+      </p>
       <article v-for="venue in venues" :key="venue.id" class="venue-editor">
         <div>
           <h3>{{ venue.name }}</h3>
@@ -214,10 +234,6 @@ function formatTime(value: string): string {
         </div>
       </article>
     </section>
-
-    <p v-if="message" class="update-message" :class="messageType" role="status">
-      {{ message }}
-    </p>
   </section>
 </template>
 
@@ -294,21 +310,25 @@ function formatTime(value: string): string {
   background: #ffe2e5;
 }
 
-.update-message {
-  margin: 14px 0 0;
+.action-message {
+  margin: 0;
   padding: 14px;
   border-radius: 12px;
   font-weight: 800;
 }
 
-.update-message.success {
+.action-message.success {
   color: #155d3b;
   background: #daf4e5;
 }
 
-.update-message.error {
+.action-message.error {
   color: #8f1d2c;
   background: #ffe2e5;
+}
+
+.occupancy-message {
+  margin-top: 10px;
 }
 
 .occupancy-editor {
