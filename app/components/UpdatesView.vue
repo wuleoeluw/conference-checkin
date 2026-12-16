@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { onBeforeUnmount } from 'vue'
 import type {
   Session,
   SessionUpdate,
@@ -24,10 +25,53 @@ const form = reactive({
 const publishing = ref(false)
 const updateMessage = ref('')
 const updateMessageType = ref<'success' | 'error' | ''>('')
+let updateMessageTimeout: ReturnType<typeof setTimeout> | undefined
 const occupancyMessage = ref('')
 const occupancyMessageType = ref<'success' | 'error' | ''>('')
+let occupancyMessageTimeout: ReturnType<typeof setTimeout> | undefined
 const occupancy = reactive<Record<string, number>>({})
 const updatingVenueId = ref('')
+
+function clearUpdateMessage(): void {
+  if (updateMessageTimeout !== undefined) clearTimeout(updateMessageTimeout)
+  updateMessageTimeout = undefined
+  updateMessage.value = ''
+  updateMessageType.value = ''
+}
+
+function showUpdateMessage(message: string, type: 'success' | 'error'): void {
+  clearUpdateMessage()
+  updateMessage.value = message
+  updateMessageType.value = type
+  if (type === 'success') {
+    updateMessageTimeout = setTimeout(clearUpdateMessage, 3000)
+  }
+}
+
+function clearOccupancyMessage(): void {
+  if (occupancyMessageTimeout !== undefined)
+    clearTimeout(occupancyMessageTimeout)
+  occupancyMessageTimeout = undefined
+  occupancyMessage.value = ''
+  occupancyMessageType.value = ''
+}
+
+function showOccupancyMessage(
+  message: string,
+  type: 'success' | 'error'
+): void {
+  clearOccupancyMessage()
+  occupancyMessage.value = message
+  occupancyMessageType.value = type
+  if (type === 'success') {
+    occupancyMessageTimeout = setTimeout(clearOccupancyMessage, 3000)
+  }
+}
+
+onBeforeUnmount(() => {
+  clearUpdateMessage()
+  clearOccupancyMessage()
+})
 
 watch(
   () => props.sessions,
@@ -59,8 +103,7 @@ function payloadForUpdate(): Record<string, unknown> {
 
 async function publishUpdate(): Promise<void> {
   publishing.value = true
-  updateMessage.value = ''
-  updateMessageType.value = ''
+  clearUpdateMessage()
   try {
     const response = await $fetch<{ data: SessionUpdate }>(
       '/api/session-updates',
@@ -74,11 +117,12 @@ async function publishUpdate(): Promise<void> {
       }
     )
     emit('published', response.data)
-    updateMessage.value = '場次異動已發布，參加者端將即時收到。'
-    updateMessageType.value = 'success'
+    showUpdateMessage('場次異動已發布，參加者端將即時收到。', 'success')
   } catch (error) {
-    updateMessage.value = readableApiError(error, '發布異動失敗，請重試。')
-    updateMessageType.value = 'error'
+    showUpdateMessage(
+      readableApiError(error, '發布異動失敗，請重試。'),
+      'error'
+    )
   } finally {
     publishing.value = false
   }
@@ -86,8 +130,7 @@ async function publishUpdate(): Promise<void> {
 
 async function updateOccupancy(venue: Venue): Promise<void> {
   updatingVenueId.value = venue.id
-  occupancyMessage.value = ''
-  occupancyMessageType.value = ''
+  clearOccupancyMessage()
   try {
     const response = await $fetch<{ data: Venue }>(
       `/api/venues/${venue.id}/occupancy`,
@@ -96,15 +139,16 @@ async function updateOccupancy(venue: Venue): Promise<void> {
         body: { occupied: Number(occupancy[venue.id] ?? venue.occupied) }
       }
     )
-    occupancyMessage.value = `${response.data.name} 人數已更新。`
-    occupancyMessageType.value = 'success'
+    showOccupancyMessage(`${response.data.name} 人數已更新。`, 'success')
     emit('occupancy-updated', {
       venue: response.data,
       updatedAt: new Date().toISOString()
     })
   } catch (error) {
-    occupancyMessage.value = readableApiError(error, '更新人數失敗，請重試。')
-    occupancyMessageType.value = 'error'
+    showOccupancyMessage(
+      readableApiError(error, '更新人數失敗，請重試。'),
+      'error'
+    )
   } finally {
     updatingVenueId.value = ''
   }
