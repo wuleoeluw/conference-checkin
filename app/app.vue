@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { onBeforeUnmount } from 'vue'
 import AgendaView from '~/components/AgendaView.vue'
 import AttendeeDirectoryView from '~/components/AttendeeDirectoryView.vue'
 import CheckinView from '~/components/CheckinView.vue'

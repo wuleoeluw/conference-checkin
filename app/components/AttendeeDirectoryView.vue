@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { onBeforeUnmount } from 'vue'
 import TicketPreview from '~/components/TicketPreview.vue'
 import type { Attendee } from '~/types/conference'
 import { readableApiError } from '~/utils/api-error'

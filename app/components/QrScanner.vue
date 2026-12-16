@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { onBeforeUnmount } from 'vue'
 import type { Html5Qrcode } from 'html5-qrcode'
 import { readableApiError } from '~/utils/api-error'
 
