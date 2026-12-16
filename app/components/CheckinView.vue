@@ -131,7 +131,7 @@ onBeforeUnmount(() => {
 
     <section class="fallback-flow">
       <details>
-        <summary>姓名 / 手機查詢（備援流程）</summary>
+        <summary>姓名 / 手機查詢</summary>
         <form class="search-form" @submit.prevent="searchAttendees">
           <label for="search-query">姓名或手機末三碼</label>
           <div class="code-input-row">
