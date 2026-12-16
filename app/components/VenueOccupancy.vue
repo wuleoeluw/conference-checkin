@@ -21,7 +21,7 @@ function occupancyPercent(venue: Venue): number {
   <section class="occupancy-section" aria-labelledby="occupancy-title">
     <div class="section-heading">
       <p class="eyebrow">即時入場參考</p>
-      <h2 id="occupancy-title">各廳人數狀態</h2>
+      <h2 id="occupancy-title">各廳即時人數</h2>
     </div>
     <div class="venue-grid">
       <article

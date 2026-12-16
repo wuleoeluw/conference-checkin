@@ -80,7 +80,6 @@ const updateMessage = computed(() => {
   <section>
     <header class="topbar">
       <div>
-        <p class="eyebrow">年度產業研討會</p>
         <h1>議程</h1>
       </div>
       <button
@@ -120,8 +119,6 @@ const updateMessage = computed(() => {
     <div v-if="loading && sessions.length === 0" class="loading-state">
       議程載入中…
     </div>
-
-    <VenueOccupancy v-if="venues.length" :venues="venues" />
 
     <section
       v-for="[date, items] in groupedSessions"
@@ -167,6 +164,8 @@ const updateMessage = computed(() => {
     >
       目前尚無議程。
     </section>
+
+    <VenueOccupancy v-if="venues.length" :venues="venues" />
   </section>
 </template>
 
