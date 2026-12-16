@@ -78,7 +78,6 @@ onBeforeUnmount(() => {
   <section class="directory-panel">
     <header class="topbar">
       <div>
-        <p class="eyebrow">Admin 專用</p>
         <h1>名單查閱</h1>
       </div>
       <button

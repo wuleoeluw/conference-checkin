@@ -94,7 +94,6 @@ onBeforeUnmount(() => {
   <section class="checkin-panel">
     <header class="topbar">
       <div>
-        <p class="eyebrow">工作人員</p>
         <h1>櫃台報到</h1>
       </div>
     </header>

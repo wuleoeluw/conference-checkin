@@ -28,13 +28,12 @@ async function submit(): Promise<void> {
   <section class="login-panel">
     <header class="topbar">
       <div>
-        <p class="eyebrow">工作人員專用</p>
         <h1>登入櫃台系統</h1>
       </div>
     </header>
     <form class="login-form" @submit.prevent="submit">
       <label>
-        Email
+        電子郵件
         <input v-model="email" type="email" autocomplete="username" required />
       </label>
       <label>

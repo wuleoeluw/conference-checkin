@@ -123,7 +123,6 @@ function formatTime(value: string): string {
   <section class="update-panel">
     <header class="topbar">
       <div>
-        <p class="eyebrow">指定工作人員</p>
         <h1>發布場次異動</h1>
       </div>
     </header>

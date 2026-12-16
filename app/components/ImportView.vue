@@ -93,7 +93,6 @@ async function confirmImport(): Promise<void> {
   <section class="import-panel">
     <header class="topbar">
       <div>
-        <p class="eyebrow">管理員功能</p>
         <h1>匯入報名名單</h1>
       </div>
     </header>
