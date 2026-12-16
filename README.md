@@ -142,31 +142,29 @@
 ### 系統架構
 
 - 前端：Nuxt 4（Vue 3、TypeScript），以行動裝置優先設計。
-- 後端：Nuxt Nitro Server API（同專案提供 REST API 與 SSE）。
+- 後端：Nuxt Nitro Server API，提供短請求 REST API。
 - 資料庫：PostgreSQL（建議搭配 Prisma ORM）。
 - 離線支援：PWA Service Worker、議程 localStorage 與報到佇列。
 - 部署方式：單一服務部署（例如 Vercel / Render / Fly.io），資料庫使用託管 PostgreSQL。
 - 主要資料流：
   1. 主辦方匯入報名名單（Excel 轉 CSV）至參加者資料表。
   2. 櫃台掃碼或查詢參加者，呼叫 check-in API 完成報到。
-  3. 工作人員發布場次異動，寫入 session_updates，並透過 SSE 推送給參加者端。
-  4. 參加者端斷線重連後以 `lastEventId` 或 `since` 參數補抓漏失異動，更新最後同步時間。
-  5. 工作人員更新廳別人數後，SSE 以 `venue_update` 事件推送最新狀態。
+  3. 工作人員發布場次異動，更新場次資料並寫入 `session_updates`。
+  4. 參加者端每 3 秒以 `since` 游標查詢新異動，並同步最新廳別人數。
+  5. 離線或背景分頁回到前景時立即補抓資料，更新最後同步時間。
 
 ### 即時機制
 
-- 選用方式：SSE（Server-Sent Events）。
+- 選用方式：短請求輪詢，不使用長時間 SSE 連線。
 - 選擇理由：
-  - 場次異動屬於「伺服器單向推播」情境，SSE 較 WebSocket 簡單且易維運。
-  - 原生支援自動重連，實作成本低於長輪詢，適合 IT 人力有限情境。
-  - 可配合事件流水號（event id）補回漏訊，符合題目要求。
-- 重新連線及補回漏掉異動的方式：
-  - 每筆異動寫入 `session_updates.id`（遞增）與 `created_at`。
-  - 客戶端保存最後收到的 `lastEventId`。
-  - SSE 重連時帶入 `Last-Event-ID`（或改用 `GET /api/session-updates?since=<id>`）補回漏失異動，再恢復串流。
-- 「最後更新時間」的呈現方式：
-  - 參加者端維護 `lastSyncedAt`，每次收到 SSE 訊息即更新。
-  - UI 顯示格式範例：`最後更新：2026-12-14 19:12:11`。
+  - Vercel Function 有執行時間上限，長時間 SSE 連線會逾時中斷。
+  - 輪詢使用短請求，適合目前以 Vercel Functions 提供 API 的部署方式。
+  - 場次異動以 `session_updates.id` 游標補抓；廳別人數每次同步取得完整最新快照，避免離線期間漏掉狀態。
+- 同步與斷線處理：
+  - 參加者端每 3 秒查詢 `GET /api/session-updates?since=<id>` 與 `GET /api/venues/occupancy`。
+  - 請求失敗時保留目前畫面並顯示重試狀態；網路恢復或分頁回到前景時立即同步。
+  - API 不由 Service Worker 快取；離線議程由 localStorage 快取提供。
+- 「最後更新時間」顯示最近一次成功同步時間。
 - 網路不穩時查看議程的處理方式：
   - Service Worker 快取 App Shell，首次載入成功後將議程與場地資料快取於 localStorage。
   - 弱網或離線時先顯示快取議程，並標示「目前為離線資料」。
@@ -179,7 +177,7 @@
 
 - 手機優先議程頁、日期分組、場次狀態及講者／廳別資訊。
 - 即時場次異動：換廳、時間調整、講者更換、取消及一般公告。
-- SSE 斷線重連、`since` 漏訊補抓、最後更新時間。
+- 定期輪詢、`since` 漏訊補抓、最後更新時間與離線快取。
 - 各廳容量、人數、剩餘位置、接近滿場與已滿狀態。
 - PWA 安裝與 Service Worker；離線重新開啟後可查看快取議程。
 
@@ -195,7 +193,7 @@
 - CSV 上傳、驗證與預覽；支援 UTF-8 BOM、Excel CRLF、引號及逗號。
 - 重匯名單會區分新增、更新、未變更及衝突；優先以 `registration_code` 比對，其次使用手機。
 - 工作人員發布場次異動並即時更新參加者畫面。
-- 工作人員更新各廳人數，參加者端即時收到 `venue_update`。
+- 工作人員更新各廳人數，參加者端透過輪詢取得最新人數。
 - 網路中斷時，報到請求進入離線佇列並於恢復連線後同步。
 
 ### 測試與品質
@@ -203,7 +201,7 @@
 - 8 個櫃台同時掃描同一張票，僅允許一次成功。
 - 八櫃台報到 burst 驗證小於 3 秒。
 - PostgreSQL/Prisma 原子更新整合測試，可在提供測試資料庫後執行。
-- 包含場次補抓（含 SSE 斷線後 `last-event-id` 補漏）、權限矩陣（401/403）、換人、取消、CSV、重匯同步、密碼與人數更新測試。
+- 包含場次異動 `since` 游標補抓、權限矩陣（401/403）、換人、取消、CSV、重匯同步、密碼與人數更新測試。
 - 包含離線報到佇列同步測試，以及 UI E2E 的查詢後報到與重複報到防呆流程。
 - GitHub Actions 執行格式、Lint、測試及 production build。
 
@@ -211,15 +209,15 @@
 
 ### 資料表設計
 
-| 資料表                | 用途                    | 主要欄位                                                                                                                            |
-| --------------------- | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| attendees             | 參加者主檔              | id, registration_code, name, company_name, mobile, email, status(registered/cancelled/replaced), ticket_qr_code, checkin_at         |
-| attendee_replacements | 記錄同公司更換參加者    | id, original_attendee_id, new_attendee_id, reason, replaced_by_staff_id, replaced_at                                                |
-| checkin_logs          | 每次報到請求與結果稽核  | id, attendee_id, channel(qr/name/mobile), result(success/duplicate/not_found), counter_id, operator_id, created_at                  |
-| venues                | 廳別、容量與目前人數    | id, name, capacity, occupied                                                                                                        |
-| sessions              | 場次主檔                | id, title, speaker_name, venue_id, start_at, end_at, status(scheduled/changed/cancelled)                                            |
-| session_updates       | 場次異動事件（SSE來源） | id, session_id, update_type(room_change/time_change/speaker_change/cancelled/notice), payload_json, created_by_staff_id, created_at |
-| staff_users           | 後台工作人員帳號        | id, name, role(admin/staff), email, password_hash, is_active                                                                        |
+| 資料表                | 用途                       | 主要欄位                                                                                                                            |
+| --------------------- | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| attendees             | 參加者主檔                 | id, registration_code, name, company_name, mobile, email, status(registered/cancelled/replaced), ticket_qr_code, checkin_at         |
+| attendee_replacements | 記錄同公司更換參加者       | id, original_attendee_id, new_attendee_id, reason, replaced_by_staff_id, replaced_at                                                |
+| checkin_logs          | 每次報到請求與結果稽核     | id, attendee_id, channel(qr/name/mobile), result(success/duplicate/not_found), counter_id, operator_id, created_at                  |
+| venues                | 廳別、容量與目前人數       | id, name, capacity, occupied                                                                                                        |
+| sessions              | 場次主檔                   | id, title, speaker_name, venue_id, start_at, end_at, status(scheduled/changed/cancelled)                                            |
+| session_updates       | 場次異動紀錄與輪詢補抓來源 | id, session_id, update_type(room_change/time_change/speaker_change/cancelled/notice), payload_json, created_by_staff_id, created_at |
+| staff_users           | 後台工作人員帳號           | id, name, role(admin/staff), email, password_hash, is_active                                                                        |
 
 ### API 清單
 
@@ -242,7 +240,6 @@
 | PATCH | /api/venues/:id/occupancy       | 更新各廳目前人數                       | staff            |
 | POST  | /api/session-updates            | 發布場次異動                           | staff(限定2-3位) |
 | GET   | /api/session-updates?since=     | 補抓指定 id 之後的異動                 | public           |
-| GET   | /api/session-updates/stream     | SSE 即時異動串流                       | public           |
 
 ## AI 協作紀錄
 
