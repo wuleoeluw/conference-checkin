@@ -19,20 +19,7 @@ export default defineNuxtConfig({
     strategies: 'generateSW',
     generateSW: {
       navigateFallback: '/',
-      globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
-      runtimeCaching: [
-        {
-          urlPattern: /\/api\/(?:sessions|venues\/occupancy)$/,
-          handler: 'StaleWhileRevalidate',
-          options: {
-            cacheName: 'conference-agenda-api',
-            expiration: {
-              maxEntries: 10,
-              maxAgeSeconds: 60 * 60 * 24
-            }
-          }
-        }
-      ]
+      globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}']
     }
   }
 })
