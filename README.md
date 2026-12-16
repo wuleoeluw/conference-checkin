@@ -55,7 +55,7 @@
 #### 議程與異動
 
 - 場次採自由入場，不需預約或候補。
-- 僅約 2–3 位大會工作人員可以發布異動；講者需先通知工作人員，不能自行發布。
+- 已登入的 staff 與 admin 帳號可以發布場次異動；講者需先通知工作人員，不能自行發布。
 - 需發布的場次異動包括換廳、時間調整、講者更換及場次取消。
 - 午餐、停車等一般公告若能發布會有幫助，但優先級較低。
 - 個人收藏議程有幫助，但不是必要功能。
@@ -74,7 +74,7 @@
 
 1. **報到規則**：報到一次即可參加兩天；第二天憑識別證入場，不需再次報到。不接受代領。同公司可更換參加者，現場需更新為實際出席者姓名。接受現場臨時報名，去年約 80 人，目前由櫃台手寫處理。
 2. **名單與憑證**：報名表單於活動前一週關閉，主辦方會匯出 Excel 名單；名單仍可能在活動前兩天前因取消或換人而異動。希望寄送 QR code，但現場也必須支援以姓名或手機查詢。
-3. **異動發布**：只有約 2–3 位大會工作人員可以發布異動；講者需通知工作人員，不能自行發布。需支援換廳、時間調整、講者更換及場次取消。午餐、停車等一般公告優先級較低。
+3. **異動發布**：已登入的 staff 與 admin 帳號可以發布異動；講者需通知工作人員，不能自行發布。需支援換廳、時間調整、講者更換及場次取消。午餐、停車等一般公告優先級較低。
 4. **場次安排與人數**：自由入場，不需預約或候補。主廳約 800 人、小廳約 150 人；客戶希望參加者能得知各廳是否接近滿場。個人收藏議程有幫助，但不是必要功能。
 5. **報到查詢與現場設備**：以掃描 QR code 報到為主；找不到時可用姓名或手機末三碼查詢。同名者需顯示公司名稱供辨識。工作人員使用自己的手機或主辦方租用的平板。去年會場 Wi-Fi 不穩，人數增加時容易中斷。
 
@@ -211,8 +211,8 @@
 
 ### 測試與品質
 
-- 8 個櫃台透過 API 同時掃描同一張票，僅允許一次成功，其餘明確回傳重複結果；Prisma 整合測試驗證原子更新、逐筆稽核結果及最終資料庫狀態。
-- 八櫃台報到 burst 驗證小於 3 秒。
+- **並發正確性**：8 個櫃台透過 API 同時報到同一張票，僅允許一筆成功，其餘明確回傳重複結果；Prisma 整合測試驗證原子更新、逐筆稽核結果及最終資料庫狀態。
+- **效能門檻**：八櫃台同時送出報到請求的 burst 測試須在 3 秒內完成。
 - PostgreSQL/Prisma 原子更新整合測試，可在提供測試資料庫後執行。
 - 包含場次異動 `since` 游標補抓、權限矩陣（401/403）、換人、取消、CSV、重匯同步、密碼與人數更新測試。
 - 包含跨櫃台 API 併發報到測試、Prisma 資料庫稽核整合測試，以及 UI E2E 的離線待確認、重連成功、重複報到衝突呈現與查詢後報到流程。
@@ -234,25 +234,25 @@
 
 ### API 清單
 
-| 方法  | 路徑                            | 用途                                   | 權限             |
-| ----- | ------------------------------- | -------------------------------------- | ---------------- |
-| POST  | /api/auth/login                 | 工作人員登入，建立 HttpOnly session    | public           |
-| GET   | /api/auth/me                    | 取得目前登入工作人員                   | session          |
-| POST  | /api/auth/logout                | 登出並清除 session                     | session          |
-| POST  | /api/import/attendees/preview   | 驗證 CSV，回傳新增／更新／衝突預覽     | admin            |
-| POST  | /api/import/attendees           | 新增或同步報名名單（CSV）              | admin            |
-| GET   | /api/attendees                  | Admin 名單查閱（可依狀態/報到篩選）    | admin            |
-| GET   | /api/attendees/search?q=        | 依姓名或手機末三碼查詢參加者           | staff            |
-| POST  | /api/checkins                   | 報到（防重複）                         | staff            |
-| POST  | /api/attendees/on-site          | 現場臨時報名                           | staff            |
-| POST  | /api/attendees/:id/ticket-email | 寄送該參加者的 QR 憑證 Email           | staff            |
-| POST  | /api/attendees/:id/replace      | 同公司更換參加者                       | staff            |
-| POST  | /api/attendees/:id/cancel       | 取消尚未報到的參加者                   | staff            |
-| GET   | /api/sessions                   | 取得議程列表                           | public           |
-| GET   | /api/venues/occupancy           | 取得各廳人數狀態（未滿/接近滿場/已滿） | public           |
-| PATCH | /api/venues/:id/occupancy       | 更新各廳目前人數                       | staff            |
-| POST  | /api/session-updates            | 發布場次異動                           | staff(限定2-3位) |
-| GET   | /api/session-updates?since=     | 補抓指定 id 之後的異動                 | public           |
+| 方法  | 路徑                            | 用途                                   | 權限                  |
+| ----- | ------------------------------- | -------------------------------------- | --------------------- |
+| POST  | /api/auth/login                 | 工作人員登入，建立 HttpOnly session    | public                |
+| GET   | /api/auth/me                    | 取得目前登入工作人員                   | session               |
+| POST  | /api/auth/logout                | 登出並清除 session                     | session               |
+| POST  | /api/import/attendees/preview   | 驗證 CSV，回傳新增／更新／衝突預覽     | admin                 |
+| POST  | /api/import/attendees           | 新增或同步報名名單（CSV）              | admin                 |
+| GET   | /api/attendees                  | Admin 名單查閱（可依狀態/報到篩選）    | admin                 |
+| GET   | /api/attendees/search?q=        | 依姓名或手機末三碼查詢參加者           | staff                 |
+| POST  | /api/checkins                   | 報到（防重複）                         | staff                 |
+| POST  | /api/attendees/on-site          | 現場臨時報名                           | staff                 |
+| POST  | /api/attendees/:id/ticket-email | 寄送該參加者的 QR 憑證 Email           | staff                 |
+| POST  | /api/attendees/:id/replace      | 同公司更換參加者                       | staff                 |
+| POST  | /api/attendees/:id/cancel       | 取消尚未報到的參加者                   | staff                 |
+| GET   | /api/sessions                   | 取得議程列表                           | public                |
+| GET   | /api/venues/occupancy           | 取得各廳人數狀態（未滿/接近滿場/已滿） | public                |
+| PATCH | /api/venues/:id/occupancy       | 更新各廳目前人數                       | staff                 |
+| POST  | /api/session-updates            | 發布場次異動                           | 已登入 staff 或 admin |
+| GET   | /api/session-updates?since=     | 補抓指定 id 之後的異動                 | public                |
 
 ## AI 協作紀錄
 
@@ -304,7 +304,7 @@ AI 曾建議詢問是否需要 Email 或 LINE 通知，以及櫃台使用的設�
 
 - **AI 協助範圍**：需求探索、候選問題發想、問法修訂與 README 紀錄整理。
 - **由我做出的決定**：依四個維度篩選問題、對照工程硬需求、決定最終提問內容，以及根據客戶回覆整理業務規則。
-- **程式碼協作**：AI 協助產生 Nuxt／Nitro 功能、Prisma 持久化、SSE、PWA、測試及重構；所有需求取捨、功能範圍與交付結果由人工確認。
+- **程式碼協作**：AI 協助產生 Nuxt／Nitro 功能、Prisma 持久化、即時更新、PWA、測試及重構；所有需求取捨、功能範圍與交付結果由人工確認。即時更新曾採用 SSE；部署至 Vercel 後觀察到連線經過一段時間會中斷，因此改用短請求輪詢，並以 `session_updates.id` 游標補抓異動。
 
 ## 實際花費時間
 
