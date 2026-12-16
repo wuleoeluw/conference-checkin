@@ -57,6 +57,63 @@ test('shows login error then allows successful login', async ({ page }) => {
   await expect(page.getByLabel('櫃台編號')).toHaveAttribute('readonly', '')
 })
 
+test('syncs session and venue updates to another client without refresh', async ({
+  page
+}) => {
+  const attendeePage = await page.context().newPage()
+  await attendeePage.goto('/')
+  await expect(
+    attendeePage.getByRole('heading', { name: '議程' })
+  ).toBeVisible()
+
+  const venueResponse = await attendeePage.evaluate(async () => {
+    const response = await fetch('/api/venues/occupancy', {
+      cache: 'no-store'
+    })
+    return (await response.json()) as {
+      data: Array<{
+        id: string
+        name: string
+        capacity: number
+        occupied: number
+      }>
+    }
+  })
+  const venue = venueResponse.data.find((item) => item.name === 'B 廳')
+  expect(venue).toBeDefined()
+  if (!venue) throw new Error('Seeded B 廳 venue is missing')
+  const nextOccupancy =
+    venue.occupied < venue.capacity ? venue.occupied + 1 : venue.occupied - 1
+
+  await loginAsStaff(page)
+  await page.getByRole('button', { name: '發布異動' }).click()
+  await page.getByLabel('B 廳目前人數').fill(String(nextOccupancy))
+  await page
+    .locator('.venue-editor')
+    .filter({ hasText: 'B 廳' })
+    .getByRole('button', { name: '更新' })
+    .click()
+  await expect(
+    attendeePage
+      .locator('.venue-card')
+      .filter({ hasText: 'B 廳' })
+      .locator('.venue-count')
+  ).toContainText(`${nextOccupancy} / ${venue.capacity} 人`, {
+    timeout: 10_000
+  })
+
+  await page.getByLabel('異動類型').selectOption('room_change')
+  await page.getByLabel('新廳別').selectOption({ label: 'B 廳（容量 150）' })
+  await page.getByRole('button', { name: '確認發布' }).click()
+  const sessionCard = attendeePage
+    .locator('.session-card')
+    .filter({ hasText: '2027 產業趨勢關鍵觀察' })
+  await expect(sessionCard).toContainText('已異動', { timeout: 10_000 })
+  await expect(sessionCard.locator('.venue')).toContainText('B 廳')
+
+  await attendeePage.close()
+})
+
 test('prevents duplicate check-in for the same attendee', async ({ page }) => {
   await loginAsStaff(page)
   await openOnSiteRegistration(page)

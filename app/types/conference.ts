@@ -9,7 +9,7 @@ export type {
   SessionUpdate,
   SessionUpdateType,
   StaffRole,
-  StreamStatus,
+  SyncStatus,
   VenueOccupancy as Venue
 } from '../../shared/types/conference'
 export type { VenueOccupancyUpdate } from '../../shared/types/conference'

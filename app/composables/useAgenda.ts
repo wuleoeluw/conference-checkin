@@ -1,7 +1,7 @@
 import type {
   Session,
   SessionUpdate,
-  StreamStatus,
+  SyncStatus,
   Venue,
   VenueOccupancyUpdate
 } from '~/types/conference'
@@ -14,6 +14,7 @@ interface CachedAgenda {
 
 const CACHE_KEY = 'conference-checkin-agenda-v1'
 const UPDATE_CURSOR_KEY = 'conference-checkin-update-cursor-v1'
+const SYNC_INTERVAL_MS = 3000
 
 export function useAgenda() {
   const sessions = ref<Session[]>([])
@@ -22,10 +23,12 @@ export function useAgenda() {
   const usingCache = ref(false)
   const syncedAt = ref<string | null>(null)
   const errorMessage = ref('')
-  const eventStream = shallowRef<EventSource | null>(null)
-  const streamStatus = ref<StreamStatus>('connecting')
+  const syncStatus = ref<SyncStatus>('connecting')
   const lastEventId = ref(0)
   const latestUpdate = ref<SessionUpdate | null>(null)
+  let syncTimer: number | undefined
+  let syncing = false
+  let started = false
 
   function readCachedAgenda(): CachedAgenda | null {
     try {
@@ -106,8 +109,10 @@ export function useAgenda() {
 
     try {
       const [sessionsResponse, venuesResponse] = await Promise.all([
-        $fetch<{ data: Session[] }>('/api/sessions'),
-        $fetch<{ data: Venue[] }>('/api/venues/occupancy')
+        $fetch<{ data: Session[] }>('/api/sessions', { cache: 'no-store' }),
+        $fetch<{ data: Venue[] }>('/api/venues/occupancy', {
+          cache: 'no-store'
+        })
       ])
       sessions.value = sessionsResponse.data
       venues.value = venuesResponse.data
@@ -125,68 +130,95 @@ export function useAgenda() {
     }
   }
 
-  async function replayMissedUpdates(): Promise<void> {
+  async function syncAgenda(): Promise<void> {
+    if (syncing) return
+    if (!navigator.onLine) {
+      syncStatus.value = 'reconnecting'
+      return
+    }
+
+    syncing = true
+    try {
+      const [updatesResponse, venuesResponse] = await Promise.all([
+        $fetch<{ data: SessionUpdate[] }>(
+          `/api/session-updates?since=${lastEventId.value}`,
+          { cache: 'no-store' }
+        ),
+        $fetch<{ data: Venue[] }>('/api/venues/occupancy', {
+          cache: 'no-store'
+        })
+      ])
+
+      for (const update of updatesResponse.data) applySessionUpdate(update)
+
+      const updatedAt = new Date().toISOString()
+      for (const venue of venuesResponse.data) {
+        const current = venues.value.find((item) => item.id === venue.id)
+        if (
+          !current ||
+          current.name !== venue.name ||
+          current.capacity !== venue.capacity ||
+          current.occupied !== venue.occupied ||
+          current.status !== venue.status
+        ) {
+          applyVenueUpdate({ venue, updatedAt })
+        }
+      }
+
+      syncedAt.value = updatedAt
+      usingCache.value = false
+      syncStatus.value = 'connected'
+    } catch {
+      syncStatus.value = 'reconnecting'
+    } finally {
+      syncing = false
+    }
+  }
+
+  function loadUpdateCursor(): void {
     const savedCursor = Number.parseInt(
       localStorage.getItem(UPDATE_CURSOR_KEY) ?? '0',
       10
     )
     lastEventId.value =
       Number.isFinite(savedCursor) && savedCursor >= 0 ? savedCursor : 0
-    const response = await $fetch<{ data: SessionUpdate[] }>(
-      `/api/session-updates?since=${lastEventId.value}`
-    )
-    for (const update of response.data) applySessionUpdate(update)
   }
 
-  function connectSessionUpdates(): void {
-    eventStream.value?.close()
-    const source = new EventSource('/api/session-updates/stream')
-    eventStream.value = source
-    streamStatus.value = 'connecting'
-    source.onopen = () => {
-      streamStatus.value = 'connected'
-      usingCache.value = false
-    }
-    source.onerror = () => {
-      streamStatus.value = 'reconnecting'
-    }
-    source.addEventListener('session_update', (event) => {
-      try {
-        applySessionUpdate(
-          JSON.parse((event as MessageEvent<string>).data) as SessionUpdate
-        )
-      } catch {
-        streamStatus.value = 'reconnecting'
-        source.close()
-        window.setTimeout(connectSessionUpdates, 1000)
-      }
-    })
-    source.addEventListener('venue_update', (event) => {
-      try {
-        applyVenueUpdate(
-          JSON.parse(
-            (event as MessageEvent<string>).data
-          ) as VenueOccupancyUpdate
-        )
-      } catch {
-        streamStatus.value = 'reconnecting'
-      }
-    })
+  function handleOnline(): void {
+    void syncAgenda()
+  }
+
+  function handleOffline(): void {
+    syncStatus.value = 'reconnecting'
+  }
+
+  function handleVisibilityChange(): void {
+    if (document.visibilityState === 'visible') void syncAgenda()
   }
 
   async function start(): Promise<void> {
+    if (started) return
+    started = true
     await loadAgenda()
-    try {
-      await replayMissedUpdates()
-    } catch {
-      streamStatus.value = 'reconnecting'
-    } finally {
-      connectSessionUpdates()
-    }
+    loadUpdateCursor()
+    await syncAgenda()
+
+    window.addEventListener('online', handleOnline)
+    window.addEventListener('offline', handleOffline)
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+    syncTimer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void syncAgenda()
+    }, SYNC_INTERVAL_MS)
   }
 
   function stop(): void {
-    eventStream.value?.close()
+    if (!started) return
+    started = false
+    if (syncTimer !== undefined) window.clearInterval(syncTimer)
+    syncTimer = undefined
+    window.removeEventListener('online', handleOnline)
+    window.removeEventListener('offline', handleOffline)
+    document.removeEventListener('visibilitychange', handleVisibilityChange)
   }
 
   return {
@@ -196,7 +228,7 @@ export function useAgenda() {
     usingCache,
     syncedAt,
     errorMessage,
-    streamStatus,
+    syncStatus,
     latestUpdate,
     applySessionUpdate,
     applyVenueUpdate,

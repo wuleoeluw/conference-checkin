@@ -5,7 +5,7 @@ export type SessionStatus = 'scheduled' | 'changed' | 'cancelled'
 export type SessionUpdateType =
   'room_change' | 'time_change' | 'speaker_change' | 'cancelled' | 'notice'
 export type StaffRole = 'staff' | 'admin'
-export type StreamStatus = 'connecting' | 'connected' | 'reconnecting'
+export type SyncStatus = 'connecting' | 'connected' | 'reconnecting'
 
 export interface Attendee {
   id: string
