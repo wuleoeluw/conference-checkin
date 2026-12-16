@@ -172,14 +172,16 @@ onBeforeUnmount(() => {
       </ul>
     </section>
 
-    <p
-      v-if="checkinMessage"
-      class="checkin-message"
-      :class="checkinMessageType"
-      role="status"
-    >
-      {{ checkinMessage }}
-    </p>
+    <Transition name="checkin-message">
+      <p
+        v-if="checkinMessage"
+        class="checkin-message"
+        :class="checkinMessageType"
+        role="status"
+      >
+        {{ checkinMessage }}
+      </p>
+    </Transition>
 
     <section class="primary-flow">
       <div class="section-heading">
@@ -630,6 +632,19 @@ button:disabled {
   padding: 14px;
   border-radius: 12px;
   font-weight: 800;
+}
+
+.checkin-message-enter-active,
+.checkin-message-leave-active {
+  transition:
+    opacity 180ms ease,
+    transform 180ms ease;
+}
+
+.checkin-message-enter-from,
+.checkin-message-leave-to {
+  opacity: 0;
+  transform: translateY(-4px);
 }
 
 .checkin-message.success {

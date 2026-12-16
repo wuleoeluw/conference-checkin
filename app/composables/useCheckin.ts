@@ -1,3 +1,4 @@
+import { onScopeDispose, watch } from 'vue'
 import type { Attendee } from '~/types/conference'
 import { readableApiError } from '~/utils/api-error'
 
@@ -62,6 +63,7 @@ export function useCheckin(initialCounterId: string) {
   const checkinMessageType = ref<
     'success' | 'duplicate' | 'error' | 'pending' | ''
   >('')
+  let successMessageTimeout: ReturnType<typeof setTimeout> | null = null
   const onSiteForm = reactive({
     name: '',
     companyName: '',
@@ -90,9 +92,30 @@ export function useCheckin(initialCounterId: string) {
   )
 
   function clearMessage(): void {
+    if (successMessageTimeout) {
+      clearTimeout(successMessageTimeout)
+      successMessageTimeout = null
+    }
     checkinMessage.value = ''
     checkinMessageType.value = ''
   }
+
+  watch([checkinMessage, checkinMessageType], ([message, type]) => {
+    if (successMessageTimeout) {
+      clearTimeout(successMessageTimeout)
+      successMessageTimeout = null
+    }
+    if (!message || type !== 'success') return
+
+    successMessageTimeout = setTimeout(() => {
+      successMessageTimeout = null
+      clearMessage()
+    }, 3000)
+  })
+
+  onScopeDispose(() => {
+    if (successMessageTimeout) clearTimeout(successMessageTimeout)
+  })
 
   function saveQueue(): void {
     localStorage.setItem(

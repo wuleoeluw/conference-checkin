@@ -126,6 +126,7 @@ test('prevents duplicate check-in for the same attendee', async ({ page }) => {
   await onsiteForm.getByLabel('手機').fill(`09${suffix}`)
   await page.getByRole('button', { name: '建立並完成報到' }).click()
   await expect(checkinMessage).toContainText('報到成功')
+  await expect(checkinMessage).toBeHidden({ timeout: 5_000 })
 
   const registrationText = await page
     .locator('.registration-result p')
@@ -137,6 +138,8 @@ test('prevents duplicate check-in for the same attendee', async ({ page }) => {
   await page.getByLabel('QR code 或報名編號').fill(registrationCode)
   await page.locator('.code-form').getByRole('button', { name: '報到' }).click()
   await expect(checkinMessage).toContainText('請勿重複核發識別證')
+  await page.waitForTimeout(3_200)
+  await expect(checkinMessage).toBeVisible()
 })
 
 test('allows checking in from search results and blocks duplicate follow-up', async ({
