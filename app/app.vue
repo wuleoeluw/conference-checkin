@@ -126,7 +126,7 @@ watch(viewMode, (value) => {
       :using-cache="agenda.usingCache.value"
       :synced-at="agenda.syncedAt.value"
       :error-message="agenda.errorMessage.value"
-      :stream-status="agenda.streamStatus.value"
+      :sync-status="agenda.syncStatus.value"
       :latest-update="agenda.latestUpdate.value"
       @refresh="agenda.loadAgenda"
     />

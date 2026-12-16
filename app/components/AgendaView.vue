@@ -2,7 +2,7 @@
 import type {
   Session,
   SessionUpdate,
-  StreamStatus,
+  SyncStatus,
   Venue
 } from '~/types/conference'
 import VenueOccupancy from '~/components/VenueOccupancy.vue'
@@ -14,7 +14,7 @@ const props = defineProps<{
   usingCache: boolean
   syncedAt: string | null
   errorMessage: string
-  streamStatus: StreamStatus
+  syncStatus: SyncStatus
   latestUpdate: SessionUpdate | null
 }>()
 
@@ -97,10 +97,16 @@ const updateMessage = computed(() => {
     <p v-else-if="syncedAt" class="sync-status">
       <span
         class="stream-indicator"
-        :class="streamStatus"
+        :class="syncStatus"
         aria-hidden="true"
       ></span>
-      {{ streamStatus === 'connected' ? '即時同步中' : '重新連線中' }}
+      {{
+        syncStatus === 'connected'
+          ? '定期同步中'
+          : syncStatus === 'connecting'
+            ? '同步中'
+            : '同步中斷，重試中'
+      }}
       · 最後更新：{{ formatSyncedAt(syncedAt) }}
     </p>
 
