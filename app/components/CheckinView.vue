@@ -172,6 +172,15 @@ onBeforeUnmount(() => {
       </ul>
     </section>
 
+    <p
+      v-if="checkinMessage"
+      class="checkin-message"
+      :class="checkinMessageType"
+      role="status"
+    >
+      {{ checkinMessage }}
+    </p>
+
     <section class="primary-flow">
       <div class="section-heading">
         <p class="eyebrow">主要流程</p>
@@ -226,15 +235,6 @@ onBeforeUnmount(() => {
         </form>
       </details>
     </section>
-
-    <p
-      v-if="checkinMessage"
-      class="checkin-message"
-      :class="checkinMessageType"
-      role="status"
-    >
-      {{ checkinMessage }}
-    </p>
 
     <div v-if="searchResults.length" class="attendee-list">
       <article

@@ -161,6 +161,9 @@ test('allows checking in from search results and blocks duplicate follow-up', as
   const attendeeCard = page.locator('.attendee-card', { hasText: name }).first()
   await attendeeCard.getByRole('button', { name: '報到' }).click()
   await expect(checkinMessage).toContainText('請勿重複核發識別證')
+  await expect(page.locator('.checkin-panel > .checkin-message')).toBeVisible()
+  await expect(page.locator('.primary-flow .checkin-message')).toHaveCount(0)
+  await expect(page.locator('.fallback-flow .checkin-message')).toHaveCount(0)
 })
 
 test('queues check-in while offline and syncs after reconnect', async ({
