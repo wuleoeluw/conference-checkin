@@ -2,6 +2,14 @@ import type { Attendee } from '~/types/conference'
 import { readableApiError } from '~/utils/api-error'
 
 type CheckinChannel = 'qr' | 'name' | 'mobile'
+type QueueStatus =
+  'pending' | 'syncing' | 'success' | 'duplicate' | 'invalid' | 'error'
+
+type StoredQueueCheckin = Partial<QueuedCheckin> &
+  Pick<
+    QueuedCheckin,
+    'id' | 'registrationCode' | 'channel' | 'counterId' | 'queuedAt'
+  >
 
 interface QueuedCheckin {
   id: string
@@ -9,6 +17,36 @@ interface QueuedCheckin {
   channel: CheckinChannel
   counterId: string
   queuedAt: string
+  status: QueueStatus
+  attempts: number
+  lastAttemptAt: string | null
+  lastResultMessage: string
+  lastLogId: string | null
+}
+
+function isStoredQueueCheckin(value: unknown): value is StoredQueueCheckin {
+  if (typeof value !== 'object' || value === null) return false
+  const item = value as Record<string, unknown>
+  return (
+    typeof item.id === 'string' &&
+    typeof item.registrationCode === 'string' &&
+    (item.channel === 'qr' ||
+      item.channel === 'name' ||
+      item.channel === 'mobile') &&
+    typeof item.counterId === 'string' &&
+    typeof item.queuedAt === 'string'
+  )
+}
+
+function isQueueStatus(value: unknown): value is QueueStatus {
+  return (
+    value === 'pending' ||
+    value === 'syncing' ||
+    value === 'success' ||
+    value === 'duplicate' ||
+    value === 'invalid' ||
+    value === 'error'
+  )
 }
 
 const CHECKIN_QUEUE_KEY = 'conference-checkin-offline-queue-v1'
@@ -21,7 +59,9 @@ export function useCheckin(initialCounterId: string) {
   const searching = ref(false)
   const checkingIn = ref(false)
   const checkinMessage = ref('')
-  const checkinMessageType = ref<'success' | 'duplicate' | 'error' | ''>('')
+  const checkinMessageType = ref<
+    'success' | 'duplicate' | 'error' | 'pending' | ''
+  >('')
   const onSiteForm = reactive({
     name: '',
     companyName: '',
@@ -42,6 +82,12 @@ export function useCheckin(initialCounterId: string) {
   const cancelling = ref(false)
   const queuedCheckins = ref<QueuedCheckin[]>([])
   const syncingQueue = ref(false)
+  const pendingCheckinCount = computed(
+    () =>
+      queuedCheckins.value.filter((item) =>
+        ['pending', 'syncing', 'error'].includes(item.status)
+      ).length
+  )
 
   function clearMessage(): void {
     checkinMessage.value = ''
@@ -57,9 +103,40 @@ export function useCheckin(initialCounterId: string) {
 
   function loadQueue(): void {
     try {
-      queuedCheckins.value = JSON.parse(
+      const saved = JSON.parse(
         localStorage.getItem(CHECKIN_QUEUE_KEY) ?? '[]'
-      ) as QueuedCheckin[]
+      ) as unknown
+      queuedCheckins.value = Array.isArray(saved)
+        ? saved.filter(isStoredQueueCheckin).map((item) => {
+            const previousStatus = isQueueStatus(item.status)
+              ? item.status
+              : 'pending'
+            const interrupted = previousStatus === 'syncing'
+            return {
+              id: item.id,
+              registrationCode: item.registrationCode,
+              channel: item.channel,
+              counterId: item.counterId,
+              queuedAt: item.queuedAt,
+              status: interrupted ? 'pending' : previousStatus,
+              attempts:
+                typeof item.attempts === 'number' &&
+                Number.isInteger(item.attempts) &&
+                item.attempts >= 0
+                  ? item.attempts
+                  : 0,
+              lastAttemptAt:
+                typeof item.lastAttemptAt === 'string'
+                  ? item.lastAttemptAt
+                  : null,
+              lastResultMessage: interrupted
+                ? '上次同步中斷，尚未取得伺服器確認。'
+                : (item.lastResultMessage ?? '尚未取得伺服器確認。'),
+              lastLogId:
+                typeof item.lastLogId === 'string' ? item.lastLogId : null
+            }
+          })
+        : []
     } catch {
       queuedCheckins.value = []
     }
@@ -72,7 +149,8 @@ export function useCheckin(initialCounterId: string) {
     const duplicate = queuedCheckins.value.some(
       (item) =>
         item.registrationCode === registrationCode &&
-        item.counterId === (counterId.value.trim() || 'counter-unknown')
+        item.counterId === (counterId.value.trim() || 'counter-unknown') &&
+        ['pending', 'syncing', 'error'].includes(item.status)
     )
     if (duplicate) return
     queuedCheckins.value.push({
@@ -80,7 +158,12 @@ export function useCheckin(initialCounterId: string) {
       registrationCode,
       channel,
       counterId: counterId.value.trim() || 'counter-unknown',
-      queuedAt: new Date().toISOString()
+      queuedAt: new Date().toISOString(),
+      status: 'pending',
+      attempts: 0,
+      lastAttemptAt: null,
+      lastResultMessage: '尚未取得伺服器確認；目前不算完成報到。',
+      lastLogId: null
     })
     saveQueue()
   }
@@ -135,7 +218,7 @@ export function useCheckin(initialCounterId: string) {
           searchResults.value = []
         }
       } else if (response.data.log.result === 'duplicate') {
-        checkinMessage.value = `${response.data.attendee?.name ?? '參加者'} 已完成報到，不可重複報到`
+        checkinMessage.value = `${response.data.attendee?.name ?? '參加者'} 已由先前的報到操作完成報到（可能是其他櫃台）；請勿重複核發識別證。`
         checkinMessageType.value = 'duplicate'
         checkinCode.value = ''
         if (channel === 'name' || channel === 'mobile') {
@@ -158,8 +241,9 @@ export function useCheckin(initialCounterId: string) {
         (!statusCode && !(error as Error)?.message?.includes('401'))
       ) {
         queueCheckin(code, channel)
-        checkinMessage.value = '網路中斷，報到已暫存，恢復連線後會自動送出。'
-        checkinMessageType.value = 'duplicate'
+        checkinMessage.value =
+          '網路中斷，報到尚未確認。恢復連線後會送出核對；伺服器確認成功前不算完成報到，請勿交付正式識別證。'
+        checkinMessageType.value = 'pending'
         checkinCode.value = ''
         if (channel === 'name' || channel === 'mobile') {
           searchQuery.value = ''
@@ -171,48 +255,111 @@ export function useCheckin(initialCounterId: string) {
     }
   }
 
-  async function syncQueuedCheckins(): Promise<void> {
+  async function syncQueuedCheckins(targetId?: string): Promise<void> {
     if (
       !navigator.onLine ||
       syncingQueue.value ||
-      !queuedCheckins.value.length
+      !queuedCheckins.value.some(
+        (item) =>
+          (!targetId || item.id === targetId) &&
+          ['pending', 'error'].includes(item.status)
+      )
     ) {
       return
     }
     syncingQueue.value = true
-    const pending = [...queuedCheckins.value]
-    for (const item of pending) {
-      try {
-        const response = await $fetch<{
-          data: { log: { result: string }; attendee: Attendee | null }
-        }>('/api/checkins', {
-          method: 'POST',
-          body: {
-            registrationCode: item.registrationCode,
-            channel: item.channel,
-            counterId: item.counterId
+    const pending = queuedCheckins.value.filter(
+      (item) =>
+        (!targetId || item.id === targetId) &&
+        ['pending', 'error'].includes(item.status)
+    )
+    try {
+      for (const item of pending) {
+        item.status = 'syncing'
+        item.attempts += 1
+        item.lastAttemptAt = new Date().toISOString()
+        item.lastResultMessage = '正在等待伺服器確認。'
+        saveQueue()
+        try {
+          const response = await $fetch<{
+            data: {
+              log: { id: string; result: string }
+              attendee: Attendee | null
+            }
+          }>('/api/checkins', {
+            method: 'POST',
+            body: {
+              registrationCode: item.registrationCode,
+              channel: item.channel,
+              counterId: item.counterId
+            }
+          })
+          item.lastLogId = response.data.log.id
+          const attendeeName = response.data.attendee?.name ?? '參加者'
+          if (response.data.log.result === 'success') {
+            item.status = 'success'
+            item.lastResultMessage = `${attendeeName}：伺服器已確認報到成功。`
+          } else if (response.data.log.result === 'duplicate') {
+            item.status = 'duplicate'
+            item.lastResultMessage =
+              `${attendeeName}：此票已由先前的報到操作完成（可能是其他櫃台）。` +
+              '請勿再次核發識別證，並核對該櫃台／人員紀錄。'
+          } else if (response.data.log.result === 'not_found') {
+            item.status = 'invalid'
+            item.lastResultMessage =
+              '無效或已取消的票券；請核對名單並聯絡主管。'
+          } else {
+            item.status = 'error'
+            item.lastResultMessage = `伺服器回傳未預期結果：${response.data.log.result}`
           }
-        })
-        if (
-          response.data.log.result === 'success' ||
-          response.data.log.result === 'duplicate'
-        ) {
-          queuedCheckins.value = queuedCheckins.value.filter(
-            (queued) => queued.id !== item.id
-          )
-          saveQueue()
+        } catch (error) {
+          const statusCode =
+            typeof error === 'object' && error !== null && 'statusCode' in error
+              ? error.statusCode
+              : null
+          if (statusCode === 404) {
+            item.status = 'invalid'
+            item.lastResultMessage =
+              '找不到參加者或票券已失效；請核對名單並聯絡主管。'
+          } else {
+            item.status = 'error'
+            item.lastResultMessage = readableApiError(
+              error,
+              '同步失敗，尚未取得伺服器確認。'
+            )
+          }
         }
-      } catch {
-        // Keep failed entries for the next online event.
+        saveQueue()
       }
+    } finally {
+      syncingQueue.value = false
     }
-    syncingQueue.value = false
-    checkinMessage.value = queuedCheckins.value.length
-      ? `仍有 ${queuedCheckins.value.length} 筆報到等待同步。`
-      : '離線暫存報到已全部同步。'
-    checkinMessageType.value = queuedCheckins.value.length
-      ? 'duplicate'
-      : 'success'
+    const completed = pending.filter((item) =>
+      ['success', 'duplicate', 'invalid'].includes(item.status)
+    )
+    const successful = completed.filter(
+      (item) => item.status === 'success'
+    ).length
+    const duplicates = completed.filter(
+      (item) => item.status === 'duplicate'
+    ).length
+    const invalid = completed.filter((item) => item.status === 'invalid').length
+    const failed = pending.filter((item) => item.status === 'error').length
+    checkinMessage.value =
+      `本次同步結果：成功 ${successful} 筆、已由先前操作報到 ${duplicates} 筆、無效票券 ${invalid} 筆、待重試 ${failed} 筆。` +
+      '請逐筆確認結果；重複報到不可視為本櫃台成功。'
+    checkinMessageType.value = failed ? 'pending' : 'success'
+  }
+
+  function acknowledgeQueuedCheckin(id: string): void {
+    const item = queuedCheckins.value.find((queued) => queued.id === id)
+    if (!item || !['success', 'duplicate', 'invalid'].includes(item.status)) {
+      return
+    }
+    queuedCheckins.value = queuedCheckins.value.filter(
+      (queued) => queued.id !== id
+    )
+    saveQueue()
   }
 
   async function registerOnSite(): Promise<void> {
@@ -345,9 +492,11 @@ export function useCheckin(initialCounterId: string) {
     replacing,
     cancelling,
     queuedCheckins,
+    pendingCheckinCount,
     syncingQueue,
     loadQueue,
     syncQueuedCheckins,
+    acknowledgeQueuedCheckin,
     searchAttendees,
     submitCheckin,
     registerOnSite,

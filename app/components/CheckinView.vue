@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { onBeforeUnmount } from 'vue'
 import TicketPreview from '~/components/TicketPreview.vue'
 import QrScanner from '~/components/QrScanner.vue'
 import { useCheckin } from '~/composables/useCheckin'
@@ -25,9 +26,11 @@ const {
   replacing,
   cancelling,
   queuedCheckins,
+  pendingCheckinCount,
   syncingQueue,
   loadQueue,
   syncQueuedCheckins,
+  acknowledgeQueuedCheckin,
   searchAttendees,
   submitCheckin,
   registerOnSite,
@@ -35,6 +38,26 @@ const {
   replaceSelectedAttendee,
   cancelRegistration
 } = useCheckin(props.counterId)
+
+function queueStatusLabel(status: string): string {
+  const labels: Record<string, string> = {
+    pending: '待同步／未確認',
+    syncing: '正在確認',
+    success: '伺服器確認成功',
+    duplicate: '已由先前操作報到',
+    invalid: '無效票券',
+    error: '同步失敗／待重試'
+  }
+  return labels[status] ?? '狀態未知'
+}
+
+function formatQueueTime(value: string | null): string {
+  return value ? new Date(value).toLocaleString() : '尚未嘗試'
+}
+
+function handleOnline(): void {
+  void syncQueuedCheckins()
+}
 
 function closeReplacementModal(): void {
   replacingAttendee.value = null
@@ -58,11 +81,11 @@ function handleKeydown(event: KeyboardEvent): void {
 onMounted(() => {
   loadQueue()
   void syncQueuedCheckins()
-  window.addEventListener('online', syncQueuedCheckins)
+  window.addEventListener('online', handleOnline)
   window.addEventListener('keydown', handleKeydown)
 })
 onBeforeUnmount(() => {
-  window.removeEventListener('online', syncQueuedCheckins)
+  window.removeEventListener('online', handleOnline)
   window.removeEventListener('keydown', handleKeydown)
 })
 </script>
@@ -83,17 +106,71 @@ onBeforeUnmount(() => {
       </label>
     </div>
 
-    <p v-if="queuedCheckins.length" class="offline-queue" role="status">
-      {{ syncingQueue ? '正在同步' : '已暫存' }}
-      {{ queuedCheckins.length }} 筆離線報到。
-      <button
-        type="button"
-        :disabled="syncingQueue"
-        @click="syncQueuedCheckins"
-      >
-        立即同步
-      </button>
-    </p>
+    <section
+      v-if="queuedCheckins.length"
+      class="offline-queue"
+      aria-label="離線報到待確認清單"
+    >
+      <div class="offline-queue-heading">
+        <div>
+          <strong>離線報到結果（此裝置）</strong>
+          <p role="status">
+            {{ pendingCheckinCount }} 筆尚待同步或重試；
+            {{ queuedCheckins.length - pendingCheckinCount }}
+            筆已有伺服器結果待確認。
+            暫存不代表報到成功，未確認成功前請勿交付正式識別證。
+          </p>
+        </div>
+        <button
+          type="button"
+          :disabled="syncingQueue || !pendingCheckinCount"
+          @click="syncQueuedCheckins()"
+        >
+          {{ syncingQueue ? '正在核對' : '同步待處理項目' }}
+        </button>
+      </div>
+      <ul class="offline-queue-list">
+        <li
+          v-for="item in queuedCheckins"
+          :key="item.id"
+          class="offline-queue-item"
+          :class="item.status"
+        >
+          <div class="queue-item-details">
+            <strong>{{ item.registrationCode }}</strong>
+            <span>{{ queueStatusLabel(item.status) }}</span>
+            <p>{{ item.lastResultMessage }}</p>
+            <small>
+              櫃台 {{ item.counterId }} · 暫存
+              {{ formatQueueTime(item.queuedAt) }} · 嘗試 {{ item.attempts }} 次
+              · 最近同步
+              {{ formatQueueTime(item.lastAttemptAt) }}
+              <template v-if="item.lastLogId">
+                · 稽核紀錄 {{ item.lastLogId }}
+              </template>
+            </small>
+          </div>
+          <button
+            v-if="item.status === 'error'"
+            type="button"
+            :disabled="syncingQueue"
+            @click="syncQueuedCheckins(item.id)"
+          >
+            重試此筆
+          </button>
+          <button
+            v-else-if="
+              ['success', 'duplicate', 'invalid'].includes(item.status)
+            "
+            type="button"
+            class="secondary-action"
+            @click="acknowledgeQueuedCheckin(item.id)"
+          >
+            確認結果並移除
+          </button>
+        </li>
+      </ul>
+    </section>
 
     <section class="primary-flow">
       <div class="section-heading">
@@ -408,10 +485,6 @@ onBeforeUnmount(() => {
 }
 
 .offline-queue {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
   margin: 0 0 14px;
   padding: 11px 12px;
   border-radius: 11px;
@@ -419,6 +492,18 @@ onBeforeUnmount(() => {
   background: #fff1c7;
   font-size: 13px;
   font-weight: 700;
+}
+
+.offline-queue-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.offline-queue-heading p {
+  margin: 5px 0 0;
+  line-height: 1.5;
 }
 
 .offline-queue button {
@@ -429,6 +514,58 @@ onBeforeUnmount(() => {
   color: #805400;
   background: #fff;
   font-weight: 800;
+}
+
+.offline-queue-list {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.offline-queue-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px;
+  border: 1px solid #e4c56f;
+  border-radius: 10px;
+  background: #fffaf0;
+}
+
+.queue-item-details {
+  min-width: 0;
+}
+
+.queue-item-details > span {
+  display: inline-block;
+  margin-left: 8px;
+}
+
+.queue-item-details p,
+.queue-item-details small {
+  display: block;
+  margin: 5px 0 0;
+  overflow-wrap: anywhere;
+}
+
+.queue-item-details small {
+  color: #69738a;
+  font-weight: 500;
+}
+
+.offline-queue-item.success {
+  border-color: #acd9bf;
+  background: #edf9f2;
+}
+
+.offline-queue-item.duplicate,
+.offline-queue-item.invalid,
+.offline-queue-item.error {
+  border-color: #e8a7ad;
+  background: #fff4f4;
 }
 
 .code-form,
@@ -501,6 +638,11 @@ button:disabled {
 }
 
 .checkin-message.duplicate {
+  color: #805400;
+  background: #fff1c7;
+}
+
+.checkin-message.pending {
   color: #805400;
   background: #fff1c7;
 }
@@ -683,6 +825,12 @@ button:disabled {
 @media (max-width: 420px) {
   .staff-settings {
     grid-template-columns: 1fr;
+  }
+
+  .offline-queue-heading,
+  .offline-queue-item {
+    align-items: stretch;
+    flex-direction: column;
   }
 }
 </style>

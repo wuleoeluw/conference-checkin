@@ -282,6 +282,53 @@ describe.sequential('existing HTTP APIs', () => {
     ).toBe('duplicate')
   })
 
+  it('returns one success and explicit duplicate results for concurrent API check-ins', async () => {
+    const cookies = await Promise.all([
+      loginAs(),
+      loginAs({
+        email: 'staff-002@local.invalid',
+        password: 'staff1234'
+      }),
+      loginAs({
+        email: 'staff-003@local.invalid',
+        password: 'staff1234'
+      })
+    ])
+    const registered = await jsonRequest('/api/attendees/on-site', {
+      method: 'POST',
+      cookie: cookies[0],
+      body: {
+        name: `併發報到-${Date.now()}`,
+        companyName: 'API 併發測試',
+        mobile: `09${(Date.now() + 1).toString().slice(-8)}`
+      }
+    })
+    expect(registered.response.status).toBe(200)
+    const registrationCode = (
+      registered.data as { data: { registrationCode: string } }
+    ).data.registrationCode
+
+    const responses = await Promise.all(
+      Array.from({ length: 8 }, (_, index) =>
+        jsonRequest('/api/checkins', {
+          method: 'POST',
+          cookie: cookies[index % cookies.length],
+          body: { registrationCode, channel: 'qr' }
+        })
+      )
+    )
+    const results = responses.map(
+      ({ data }) =>
+        (data as { data: { log: { id: string; result: string } } }).data.log
+    )
+    expect(responses.every(({ response }) => response.status === 200)).toBe(
+      true
+    )
+    expect(results.filter((log) => log.result === 'success')).toHaveLength(1)
+    expect(results.filter((log) => log.result === 'duplicate')).toHaveLength(7)
+    expect(new Set(results.map((log) => log.id)).size).toBe(8)
+  })
+
   it('supports on-site registration, search, and venue occupancy updates', async () => {
     const cookie = await loginAs()
 

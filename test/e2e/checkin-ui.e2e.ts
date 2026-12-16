@@ -136,7 +136,7 @@ test('prevents duplicate check-in for the same attendee', async ({ page }) => {
 
   await page.getByLabel('QR code 或報名編號').fill(registrationCode)
   await page.locator('.code-form').getByRole('button', { name: '報到' }).click()
-  await expect(checkinMessage).toContainText('不可重複報到')
+  await expect(checkinMessage).toContainText('請勿重複核發識別證')
 })
 
 test('allows checking in from search results and blocks duplicate follow-up', async ({
@@ -160,7 +160,7 @@ test('allows checking in from search results and blocks duplicate follow-up', as
   await page.getByRole('button', { name: '查詢' }).click()
   const attendeeCard = page.locator('.attendee-card', { hasText: name }).first()
   await attendeeCard.getByRole('button', { name: '報到' }).click()
-  await expect(checkinMessage).toContainText('不可重複報到')
+  await expect(checkinMessage).toContainText('請勿重複核發識別證')
 })
 
 test('queues check-in while offline and syncs after reconnect', async ({
@@ -171,15 +171,73 @@ test('queues check-in while offline and syncs after reconnect', async ({
 
   await page.getByLabel('QR code 或報名編號').fill('REG-2026-002')
   await page.locator('.code-form').getByRole('button', { name: '報到' }).click()
-  await expect(page.locator('.checkin-message')).toContainText('報到已暫存')
+  await expect(page.locator('.checkin-message')).toContainText('尚未確認')
   await expect(page.locator('.offline-queue')).toContainText(
-    '已暫存 1 筆離線報到'
+    '1 筆尚待同步或重試'
+  )
+  await expect(page.locator('.offline-queue')).toContainText(
+    '暫存不代表報到成功，未確認成功前請勿交付正式識別證'
   )
 
   await page.context().setOffline(false)
-  await expect(page.locator('.checkin-message')).toContainText('已全部同步', {
-    timeout: 15_000
-  })
+  await expect(page.locator('.offline-queue-item.success')).toContainText(
+    '伺服器已確認報到成功',
+    {
+      timeout: 15_000
+    }
+  )
+  await expect(page.locator('.checkin-message')).toContainText(
+    '成功 1 筆、已由先前操作報到 0 筆',
+    {
+      timeout: 15_000
+    }
+  )
+  await page
+    .locator('.offline-queue-item.success')
+    .getByRole('button', { name: '確認結果並移除' })
+    .click()
+
+  await page.context().setOffline(true)
+  await page.getByLabel('QR code 或報名編號').fill('REG-2026-002')
+  await page.locator('.code-form').getByRole('button', { name: '報到' }).click()
+  await expect(page.locator('.checkin-message')).toContainText('尚未確認')
+  await page.context().setOffline(false)
+  await expect(page.locator('.offline-queue-item.duplicate')).toContainText(
+    '已由先前的報到操作完成',
+    {
+      timeout: 15_000
+    }
+  )
+  await expect(page.locator('.offline-queue-item.duplicate')).toContainText(
+    '請勿再次核發識別證'
+  )
+  await page
+    .locator('.offline-queue-item.duplicate')
+    .getByRole('button', { name: '確認結果並移除' })
+    .click()
+  await expect(page.locator('.offline-queue')).toHaveCount(0)
+  await expect(page.locator('.checkin-message')).toContainText(
+    '已由先前操作報到 1 筆',
+    {
+      timeout: 15_000
+    }
+  )
+
+  await page.context().setOffline(true)
+  await page.getByLabel('QR code 或報名編號').fill('INVALID-OFFLINE-TICKET')
+  await page.locator('.code-form').getByRole('button', { name: '報到' }).click()
+  await expect(page.locator('.checkin-message')).toContainText('尚未確認')
+  await page.context().setOffline(false)
+  await expect(page.locator('.offline-queue-item.invalid')).toContainText(
+    '找不到參加者或票券已失效',
+    {
+      timeout: 15_000
+    }
+  )
+  await page
+    .locator('.offline-queue-item.invalid')
+    .getByRole('button', { name: '確認結果並移除' })
+    .click()
 })
 
 test('shows company names for same-name attendee search results', async ({
