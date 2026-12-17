@@ -22,7 +22,8 @@ export default defineEventHandler(async (event) => {
   const body = await readBody<SessionUpdateBody>(event)
 
   if (
-    !body?.sessionId?.trim() ||
+    typeof body?.sessionId !== 'string' ||
+    !body.sessionId.trim() ||
     !body?.updateType ||
     !UPDATE_TYPES.has(body.updateType)
   ) {
