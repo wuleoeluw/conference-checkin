@@ -303,7 +303,7 @@ pnpm test:ui
 pnpm build
 ```
 
-`pnpm test -- domain` 執行 `domain.test.ts` 中的 domain 測試。`api-http.integration` 會在本機預設使用 `nuxt dev` 啟動測試伺服器；在 CI（`CI=true`）則使用 `nuxt build + nuxt preview`。`test:ui` 使用 Playwright Chromium mobile viewport 驗證登入、重複報到防呆與查詢同名時的公司顯示，並以 `nuxt build + nuxt preview` 啟動全新測試伺服器。
+`pnpm test -- domain` 執行 `domain.test.ts` 中的 domain 測試。`api-http.integration` 會在本機預設使用 `nuxt dev` 啟動測試伺服器；在 CI（`CI=true`）則使用 `nuxt build + nuxt preview`，並涵蓋 CSV 預覽、成功匯入、重複匯入及衝突時不留下部分變更。`test:ui` 使用 Playwright Chromium mobile viewport 驗證登入、重複報到防呆與查詢同名時的公司顯示，並以 `nuxt build + nuxt preview` 啟動全新測試伺服器。
 
 需要 PostgreSQL 的 Prisma 整合測試是選用的本機設定；未設定時可略過。請使用獨立的測試資料庫，不要連正式資料庫。在未提交的本機 `.env` 設定以下變數後，先套用 migration，再執行測試：
 
