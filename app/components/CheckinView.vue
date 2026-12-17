@@ -333,6 +333,9 @@ onBeforeUnmount(() => {
           <button
             type="button"
             class="secondary-action"
+            :disabled="
+              attendee.status === 'replaced' || attendee.checkinAt !== null
+            "
             @click="ticketAttendee = attendee"
           >
             補發憑證

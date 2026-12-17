@@ -211,6 +211,9 @@ test('blocks stale duplicate check-in and disables already checked-in results', 
   await expect(
     attendeeCard.getByRole('button', { name: '已報到' })
   ).toBeDisabled()
+  await expect(
+    attendeeCard.getByRole('button', { name: '補發憑證' })
+  ).toBeDisabled()
 })
 
 test('queues check-in while offline and syncs after reconnect', async ({
@@ -509,6 +512,9 @@ test('cancels and replaces attendees, then filters the admin directory', async (
   ).toBeDisabled()
   await expect(
     replacedCard.getByRole('button', { name: '已更換' })
+  ).toBeDisabled()
+  await expect(
+    replacedCard.getByRole('button', { name: '補發憑證' })
   ).toBeDisabled()
 
   await page.getByLabel('姓名或手機末三碼').fill(cancelledName)
