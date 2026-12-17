@@ -338,7 +338,9 @@ pnpm build
 
 **目前尚未涵蓋**：重新載入後恢復佇列、同步中斷後重試，以及同票券佇列去重。
 
-需要 PostgreSQL 的 Prisma 整合測試是選用的本機設定；未設定時可略過。請使用獨立的測試資料庫，不要連正式資料庫。在未提交的本機 `.env` 設定以下變數後，先套用 migration，再執行測試：
+#### Prisma 整合測試（選用）
+
+Prisma 整合測試需要 PostgreSQL；未設定時可略過。請使用獨立的測試資料庫，切勿連接正式資料庫。在未提交的本機 `.env` 設定以下變數：
 
 ```text
 PERSISTENCE_MODE=prisma
@@ -346,14 +348,24 @@ POSTGRES_PRISMA_URL=postgresql://...
 POSTGRES_URL_NON_POOLING=postgresql://...
 ```
 
+先套用 migration，再執行測試：
+
 ```bash
 pnpm db:migrate:deploy
 RUN_PRISMA_INTEGRATION=true pnpm test -- checkin-prisma.integration
 ```
 
-CI（[ci.yml](.github/workflows/ci.yml)）會執行格式檢查、lint、unit/domain 測試、build、API HTTP 整合測試及 UI E2E；Prisma 整合測試則使用 CI 專用 PostgreSQL service 套用 migration 後執行，不需要 Vercel 環境變數，也不會連到正式資料庫。
+測試涵蓋：
 
-Prisma 整合測試除了報到併發，也會驗證匯入交易失敗時回滾所有異動、替換參加者與替換紀錄一致、取消狀態寫入資料庫，以及發布場次異動後場次資料與事件紀錄一致。若發布異動失敗，不應寫入場次變更或事件；另驗證時間、講者及取消異動及其事件的持久化。
+- 報到併發，以及匯入交易失敗時回滾所有異動
+- 替換參加者時，參加者資料與替換紀錄保持一致
+- 取消狀態寫入資料庫
+- 發布場次異動後，場次資料與事件紀錄一致；涵蓋時間、講者及取消異動
+- 發布異動失敗時，不寫入場次變更或事件
+
+#### CI 測試
+
+CI（[ci.yml](.github/workflows/ci.yml)）會執行格式檢查、lint、unit/domain 測試、build、API HTTP 整合測試及 UI E2E。Prisma 整合測試則使用 CI 專用 PostgreSQL service，套用 migration 後執行；不需要 Vercel 環境變數，也不會連到正式資料庫。
 
 ### 3. 部署後手動驗收
 
