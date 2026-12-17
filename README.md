@@ -136,18 +136,33 @@
   1. 主辦方匯入報名名單（Excel 轉 CSV）至參加者資料表。
   2. 櫃台掃碼或查詢參加者，呼叫 check-in API 完成報到。
   3. 工作人員發布場次異動，更新場次資料並寫入 `session_updates`。
-  4. 參加者端每 3 秒以 `since` 游標查詢新異動，並同步最新廳別人數。
+  4. 參加者端每 3 秒以短請求輪詢及 `since` 游標查詢新異動，並同步最新廳別人數。
   5. 離線或背景分頁回到前景時立即補抓資料，更新最後同步時間。
 
 ### 即時機制
 
 - 選用方式：短請求輪詢，不使用長時間 SSE 連線。
 - 選擇理由：
-  - Vercel Function 有執行時間上限，長時間 SSE 連線會逾時中斷。
-  - 輪詢使用短請求，適合目前以 Vercel Functions 提供 API 的部署方式。
-  - 場次異動以 `session_updates.id` 游標補抓；廳別人數每次同步取得完整最新快照，避免離線期間漏掉狀態。
+  - 目前後端部署於 Vercel Functions；先前採用 SSE 時，連線在部署環境運行一段時間後會中斷。短請求輪詢每次請求很快結束，較符合目前的執行方式，也避免依賴單一長時間連線持續存活。
+  - 場次異動以 `session_updates.id` 作為游標補抓；廳別人數每次同步取得完整最新快照。網路中斷後可接續補抓異動並取得最新人數，不依賴用戶端一直在線。
+  - 場次異動與廳別人數不需要毫秒級送達。每 3 秒同步，通常可將額外等待控制在 0 至 3 秒左右，換取較簡單的 API、重試與部署流程。
+- QPS 估算：參加者端每 3 秒各呼叫一次 `GET /api/session-updates?since=<id>` 與 `GET /api/venues/occupancy`。若有 N 台裝置同時開啟頁面，平均請求率約為 `N × 2 ÷ 3` QPS；其中兩個端點各約為 `N ÷ 3` QPS。
+
+  | 同時在線裝置數 | 場次異動 API | 廳別人數 API | 合計平均 QPS |
+  | -------------: | -----------: | -----------: | -----------: |
+  |            100 |        約 33 |        約 33 |        約 67 |
+  |            500 |       約 167 |       約 167 |       約 333 |
+  |          1,000 |       約 333 |       約 333 |       約 667 |
+  |          2,000 |       約 667 |       約 667 |     約 1,333 |
+
+  以上是應用程式收到的 HTTP 請求率，不等於資料庫 QPS；資料庫負載會受查詢實作、索引及快取影響。README 未提供同時在線裝置數，因此表格是容量情境估算，不代表活動實際流量。若大量裝置恰好同時啟動輪詢，短時間尖峰可能高於平均值；可在排程加入隨機延遲，並在失敗時採退避重試，以分散請求。
+
+- 短請求輪詢和 SSE、WebSocket 的取捨：
+  - **SSE** 可由伺服器在有異動時推送，減少沒有新資料時的重複查詢；但它需要長時間連線，而本專案已觀察到 Vercel 部署上的 SSE 連線會中斷。即使採 SSE，仍須處理重連及以游標補抓異動。
+  - **WebSocket** 支援雙向即時通訊，但本業務主要是伺服器通知參加者，沒有大量雙向互動需求。相較短請求輪詢，它會增加長連線管理與重連處理的複雜度。
+  - **短請求輪詢**會在沒有新資料時仍發出請求，流量隨同時在線裝置數線性增加；但在目前的部署和數秒級更新需求下，操作及失敗復原較直接。若實測顯示同時在線裝置數或 API 負載超出可接受範圍，再評估降低廳別人數查詢頻率、快取快照或採用可穩定承載長連線的推送服務。
 - 同步與斷線處理：
-  - 參加者端每 3 秒查詢 `GET /api/session-updates?since=<id>` 與 `GET /api/venues/occupancy`。
+  - 參加者端每 3 秒以短請求輪詢 `GET /api/session-updates?since=<id>` 與 `GET /api/venues/occupancy`。
   - 請求失敗時保留目前畫面並顯示重試狀態；網路恢復或分頁回到前景時立即同步。
   - API 不由 Service Worker 快取；離線議程由 localStorage 快取提供。
   - 報到佇列只存在目前裝置的 localStorage；斷線期間的掃描不代表報到成功，也不允許據此交付正式識別證。恢復連線後會逐筆送出並保留成功、重複、無效票券或待重試結果，待工作人員確認後才可清除結果。
@@ -174,15 +189,15 @@
 
 ### 資料表設計
 
-| 資料表                | 用途                       | 主要欄位                                                                                                                            |
-| --------------------- | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| attendees             | 參加者主檔                 | id, registration_code, name, company_name, mobile, email, status(registered/cancelled/replaced), ticket_qr_code, checkin_at         |
-| attendee_replacements | 記錄同公司更換參加者       | id, original_attendee_id, new_attendee_id, reason, replaced_by_staff_id, replaced_at                                                |
-| checkin_logs          | 每次報到請求與結果稽核     | id, attendee_id, channel(qr/name/mobile), result(success/duplicate/not_found), counter_id, operator_id, created_at                  |
-| venues                | 廳別、容量與目前人數       | id, name, capacity, occupied                                                                                                        |
-| sessions              | 場次主檔                   | id, title, speaker_name, venue_id, start_at, end_at, status(scheduled/changed/cancelled)                                            |
-| session_updates       | 場次異動紀錄與輪詢補抓來源 | id, session_id, update_type(room_change/time_change/speaker_change/cancelled/notice), payload_json, created_by_staff_id, created_at |
-| staff_users           | 後台工作人員帳號           | id, name, role(admin/staff), email, password_hash, is_active                                                                        |
+| 資料表                | 用途                             | 主要欄位                                                                                                                            |
+| --------------------- | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| attendees             | 參加者主檔                       | id, registration_code, name, company_name, mobile, email, status(registered/cancelled/replaced), ticket_qr_code, checkin_at         |
+| attendee_replacements | 記錄同公司更換參加者             | id, original_attendee_id, new_attendee_id, reason, replaced_by_staff_id, replaced_at                                                |
+| checkin_logs          | 每次報到請求與結果稽核           | id, attendee_id, channel(qr/name/mobile), result(success/duplicate/not_found), counter_id, operator_id, created_at                  |
+| venues                | 廳別、容量與目前人數             | id, name, capacity, occupied                                                                                                        |
+| sessions              | 場次主檔                         | id, title, speaker_name, venue_id, start_at, end_at, status(scheduled/changed/cancelled)                                            |
+| session_updates       | 場次異動紀錄與短請求輪詢補抓來源 | id, session_id, update_type(room_change/time_change/speaker_change/cancelled/notice), payload_json, created_by_staff_id, created_at |
+| staff_users           | 後台工作人員帳號                 | id, name, role(admin/staff), email, password_hash, is_active                                                                        |
 
 ### API 清單
 
