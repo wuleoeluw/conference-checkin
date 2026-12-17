@@ -70,10 +70,18 @@ const updateMessage = computed(() => {
       return '講者已更換'
     case 'cancelled':
       return '場次已取消'
+    case 'notice':
+      return typeof props.latestUpdate.payload.message === 'string'
+        ? props.latestUpdate.payload.message
+        : '已發布新公告'
     default:
       return '已發布新公告'
   }
 })
+
+const updateTitle = computed(() =>
+  props.latestUpdate?.updateType === 'notice' ? '一般公告' : '議程異動'
+)
 </script>
 
 <template>
@@ -110,7 +118,7 @@ const updateMessage = computed(() => {
     </p>
 
     <article v-if="latestUpdate" class="update-alert" role="status">
-      <strong>議程異動</strong>
+      <strong>{{ updateTitle }}</strong>
       <span>{{ updateMessage }}</span>
     </article>
     <p v-if="errorMessage" class="error-banner" role="alert">

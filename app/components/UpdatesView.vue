@@ -117,7 +117,12 @@ async function publishUpdate(): Promise<void> {
       }
     )
     emit('published', response.data)
-    showUpdateMessage('場次異動已發布，參加者端將即時收到。', 'success')
+    showUpdateMessage(
+      form.updateType === 'notice'
+        ? '一般公告已發布，參加者端將即時收到。'
+        : '場次異動已發布，參加者端將即時收到。',
+      'success'
+    )
   } catch (error) {
     showUpdateMessage(
       readableApiError(error, '發布異動失敗，請重試。'),

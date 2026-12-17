@@ -56,8 +56,10 @@ export function useAgenda() {
     if (update.id <= lastEventId.value) return
     const session = sessions.value.find((item) => item.id === update.sessionId)
     if (session) {
-      session.status =
-        update.updateType === 'cancelled' ? 'cancelled' : 'changed'
+      if (update.updateType !== 'notice') {
+        session.status =
+          update.updateType === 'cancelled' ? 'cancelled' : 'changed'
+      }
       if (
         update.updateType === 'room_change' &&
         typeof update.payload.venueId === 'string'
