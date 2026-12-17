@@ -3,13 +3,6 @@
 > **可操作網址：** https://conference-checkin-rho.vercel.app
 >
 > **GitHub repository：** https://github.com/wuleoeluw/conference-checkin
->
-> **作業示範登入：**
->
-> - 工作人員：`staff-001@local.invalid` / `staff1234`
-> - 管理員：`admin@conference.local` / `admin1234`
->
-> 以上帳密只供本機記憶體模式與作業展示；正式活動必須更換並改用安全的帳號佈建流程。
 
 ## 目錄
 
@@ -254,6 +247,111 @@
 | POST  | /api/session-updates            | 發布場次異動                           | 已登入 staff 或 admin |
 | GET   | /api/session-updates?since=     | 補抓指定 id 之後的異動                 | public                |
 
+## 本機啟動與測試
+
+### 1. 本機啟動
+
+```bash
+pnpm install
+pnpm dev
+```
+
+預設使用記憶體示範資料，可直接在本機啟動與操作，無需設定 Vercel 環境變數或資料庫。
+
+本機記憶體模式的示範登入：
+
+```text
+工作人員：
+- staff-001@local.invalid / staff1234
+- staff-002@local.invalid / staff1234
+- staff-003@local.invalid / staff1234
+
+管理員：
+admin@conference.local / admin1234
+```
+
+以上帳密只適用假資料與作業展示，不可直接用於正式活動。登入介面預設填入工作人員電子郵件以方便展示，正式上線前需移除。
+
+### 2. 自動化測試
+
+本機可執行以下檢查：
+
+```bash
+pnpm format:check
+pnpm lint
+pnpm test
+pnpm test -- domain
+pnpm test -- api-http.integration
+pnpm test:ui
+pnpm build
+```
+
+`pnpm test -- domain` 執行 `domain.test.ts` 中的 domain 測試。`api-http.integration` 會在本機預設使用 `nuxt dev` 啟動測試伺服器；在 CI（`CI=true`）則使用 `nuxt build + nuxt preview`。`test:ui` 使用 Playwright Chromium mobile viewport 驗證登入、重複報到防呆與查詢同名時的公司顯示，並以 `nuxt build + nuxt preview` 啟動全新測試伺服器。
+
+需要 PostgreSQL 的 Prisma 整合測試是選用的本機設定；未設定時可略過。請使用獨立的測試資料庫，不要連正式資料庫。在未提交的本機 `.env` 設定以下變數後，先套用 migration，再執行測試：
+
+```text
+PERSISTENCE_MODE=prisma
+POSTGRES_PRISMA_URL=postgresql://...
+POSTGRES_URL_NON_POOLING=postgresql://...
+```
+
+```bash
+pnpm db:migrate:deploy
+RUN_PRISMA_INTEGRATION=true pnpm test -- checkin-prisma.integration
+```
+
+CI（[ci.yml](.github/workflows/ci.yml)）會執行格式檢查、lint、unit/domain 測試、build、API HTTP 整合測試及 UI E2E；Prisma 整合測試則使用 CI 專用 PostgreSQL service 套用 migration 後執行，不需要 Vercel 環境變數，也不會連到正式資料庫。
+
+### 3. 部署後手動驗收
+
+請在 Vercel 的 Preview 部署手動驗收，建議連接獨立的測試資料庫，避免手動操作影響正式資料。部署資料庫 migration 時使用：
+
+```bash
+pnpm db:migrate:deploy
+pnpm db:seed
+```
+
+若 Preview 使用 Vercel + Supabase，請在 Vercel Project Settings → Environment Variables 設定：
+
+| 變數                     | 來源                                      |
+| ------------------------ | ----------------------------------------- |
+| PERSISTENCE_MODE         | 固定設為 `prisma`                         |
+| POSTGRES_PRISMA_URL      | Vercel + Supabase integration 自動提供    |
+| POSTGRES_URL_NON_POOLING | Vercel + Supabase integration 自動提供    |
+| AUTH_SESSION_SECRET      | 請設定為長度足夠的隨機密鑰                |
+| RESEND_API_KEY           | Resend API Key（用於寄送 QR 憑證）        |
+| TICKET_EMAIL_FROM        | 寄件者（例如 `Conference <noreply@...>`） |
+| INITIAL_ADMIN_PASSWORD   | 舊資料首次登入升級時使用的管理員密碼      |
+| INITIAL_STAFF_PASSWORD   | 舊資料首次登入升級時使用的工作人員密碼    |
+
+此專案目前直接透過 PostgreSQL 使用 Supabase，不需要把 Supabase
+`NEXT_PUBLIC_*`、service-role key 或 secret key 放到 Vercel。
+
+安全與密鑰注意事項：
+
+- `.env`、`.env.local` 及 `.vercel` 已由 `.gitignore` 排除，不應加入 Git。
+- Vercel CLI 產生的 OIDC token 及資料庫連線字串屬敏感憑證，不可貼到 README、issue 或截圖。
+- 正式部署應設定強隨機 `AUTH_SESSION_SECRET`，並更換示範的初始管理員／工作人員密碼。
+- 目前示範登入、固定種子帳號及舊密碼升級流程是作業展示取捨；正式使用前需改為安全的帳號佈建、密碼重設與 MFA 流程。
+- 源碼或 Git 歷史若曾包含敏感值，應立即輪替對應憑證，而不只是刪除檔案。
+
+部署後手動驗收可使用以下帳號登入：
+
+```text
+工作人員：
+- staff-001@local.invalid / staff1234
+- staff-002@local.invalid / staff1234
+- staff-003@local.invalid / staff1234
+
+管理員：
+admin@conference.local / admin1234
+```
+
+使用管理員帳號登入後，可上傳 CSV，或查詢全部參加者清單及狀態。需要 CSV 範例時，可使用[這份檔案](https://drive.google.com/file/d/1aZab7X9XAxzQmGoIlcziS4Ws8-DLmGA-/view)。
+
+目前開發者尚未擁有寄件網域，因此 `Resend` 只能成功寄送 QR code 憑證至開發者個人信箱；寄送至非開發者電子郵件時會發生錯誤。
+
 ## AI 協作紀錄
 
 ### 使用方式
@@ -315,103 +413,3 @@ AI 曾建議詢問是否需要 Email 或 LINE 通知，以及櫃台使用的設�
 | 測試與修正     | [待填]     |
 | 文件與部署     | 1 hr       |
 | **總計**       | **[待填]** |
-
-## 本機啟動與測試
-
-### 啟動方式
-
-```bash
-pnpm install
-pnpm dev
-```
-
-預設使用記憶體資料，適合先在本機驗證 API。若要啟用 PostgreSQL：
-
-```bash
-cp .env.example .env
-# 將 .env 的 PERSISTENCE_MODE 改為 prisma
-# POSTGRES_PRISMA_URL 與 POSTGRES_URL_NON_POOLING 使用 Supabase 提供的值
-pnpm db:migrate
-pnpm db:seed
-pnpm dev
-```
-
-本機記憶體模式的示範登入與 README 上方相同：
-
-```text
-工作人員：staff-001@local.invalid / staff1234
-管理員：admin@conference.local / admin1234
-```
-
-以上帳密只適用假資料與作業展示，不可直接用於正式活動。
-
-部署資料庫 migration 時使用：
-
-```bash
-pnpm db:migrate:deploy
-pnpm db:seed
-```
-
-### Vercel + Supabase 環境變數
-
-在 Vercel Project Settings → Environment Variables 設定：
-
-| 變數                     | 來源                                      |
-| ------------------------ | ----------------------------------------- |
-| PERSISTENCE_MODE         | 固定設為 `prisma`                         |
-| POSTGRES_PRISMA_URL      | Vercel + Supabase integration 自動提供    |
-| POSTGRES_URL_NON_POOLING | Vercel + Supabase integration 自動提供    |
-| AUTH_SESSION_SECRET      | 請設定為長度足夠的隨機密鑰                |
-| RESEND_API_KEY           | Resend API Key（用於寄送 QR 憑證）        |
-| TICKET_EMAIL_FROM        | 寄件者（例如 `Conference <noreply@...>`） |
-| INITIAL_ADMIN_PASSWORD   | 舊資料首次登入升級時使用的管理員密碼      |
-| INITIAL_STAFF_PASSWORD   | 舊資料首次登入升級時使用的工作人員密碼    |
-
-此專案目前直接透過 PostgreSQL 使用 Supabase，不需要把 Supabase
-`NEXT_PUBLIC_*`、service-role key 或 secret key 放到 Vercel。
-
-### 安全與密鑰注意事項
-
-- `.env`、`.env.local` 及 `.vercel` 已由 `.gitignore` 排除，不應加入 Git。
-- Vercel CLI 產生的 OIDC token 及資料庫連線字串屬敏感憑證，不可貼到 README、issue 或截圖。
-- 正式部署應設定強隨機 `AUTH_SESSION_SECRET`，並更換示範的初始管理員／工作人員密碼。
-- 目前示範登入、固定種子帳號及舊密碼升級流程是作業展示取捨；正式使用前需改為安全的帳號佈建、密碼重設與 MFA 流程。
-- 源碼或 Git 歷史若曾包含敏感值，應立即輪替對應憑證，而不只是刪除檔案。
-
-### 測試方式
-
-```bash
-pnpm test
-# 或僅跑重點測試
-pnpm test -- checkin
-pnpm test -- session-updates
-pnpm test -- api-http.integration
-RUN_PRISMA_INTEGRATION=true POSTGRES_PRISMA_URL="..." pnpm test -- checkin-prisma.integration
-pnpm test:ui
-```
-
-`api-http.integration` 會在本機預設使用 `nuxt dev` 啟動測試伺服器；在 CI（`CI=true`）會自動改用 `nuxt build + nuxt preview`，降低環境差異造成的不穩定。
-
-`test:ui` 使用 Playwright（Chromium mobile viewport）驗證登入、重複報到防呆與查詢同名時的公司顯示，並在每次執行時以 `nuxt build + nuxt preview` 啟動全新測試伺服器，降低資料與狀態殘留造成的不穩定。
-
-### 程式碼品質檢查
-
-```bash
-pnpm format:check
-pnpm lint
-pnpm test
-pnpm build
-```
-
-### Git Hook（Husky + lint-staged）
-
-- `pre-commit` 會自動執行 `pnpm lint-staged`。
-- staged 檔案會先跑 Prettier，再跑 ESLint（含自動修正）。
-
-### CI
-
-- 已在 [ci.yml](/Users/leo/Repos/conference-checkin/.github/workflows/ci.yml) 啟用 GitHub Actions。
-- `quality` job 會執行：format check、lint、unit/domain tests（不含 HTTP integration）、build。
-- `api-integration` job 會獨立執行 `pnpm test -- api-http.integration`（CI 模式下自動使用 `nuxt build + nuxt preview`）。
-- `ui-e2e` job 會安裝 Playwright Chromium，並執行 `pnpm test:ui`。
-- `prisma-integration` job 會啟動 CI 專用 PostgreSQL container，套用 migration 後執行 `checkin-prisma.integration`；不會連到 production DB。
