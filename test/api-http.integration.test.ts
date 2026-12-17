@@ -703,6 +703,271 @@ describe.sequential('existing HTTP APIs', () => {
     expect((noNewUpdates.data as { data: Array<unknown> }).data).toHaveLength(0)
   })
 
+  it('updates session time, speaker, and cancellation state and replays their events', async () => {
+    const cookie = await loginAs()
+    const changes = [
+      {
+        sessionId: 'sess-001',
+        updateType: 'time_change',
+        payload: {
+          startAt: '2027-03-21T09:30:00+08:00',
+          endAt: '2027-03-21T10:30:00+08:00'
+        }
+      },
+      {
+        sessionId: 'sess-002',
+        updateType: 'speaker_change',
+        payload: { speakerName: '更新後講者' }
+      },
+      {
+        sessionId: 'sess-001',
+        updateType: 'cancelled',
+        payload: {}
+      }
+    ] as const
+    const published: Array<{ id: number }> = []
+
+    for (const change of changes) {
+      const response = await jsonRequest('/api/session-updates', {
+        method: 'POST',
+        cookie,
+        body: change
+      })
+      expect(response.response.status).toBe(200)
+      published.push((response.data as { data: { id: number } }).data)
+
+      if (change.updateType === 'time_change') {
+        const sessions = (
+          (await jsonRequest('/api/sessions')).data as {
+            data: Array<{
+              id: string
+              startAt: string
+              endAt: string
+              status: string
+            }>
+          }
+        ).data
+        const updatedSession = sessions.find(({ id }) => id === 'sess-001')
+        expect(updatedSession?.status).toBe('changed')
+        expect(Date.parse(updatedSession?.startAt ?? '')).toBe(
+          Date.parse(change.payload.startAt)
+        )
+        expect(Date.parse(updatedSession?.endAt ?? '')).toBe(
+          Date.parse(change.payload.endAt)
+        )
+      }
+    }
+
+    const sessions = (
+      (await jsonRequest('/api/sessions')).data as {
+        data: Array<{
+          id: string
+          startAt: string
+          endAt: string
+          speakerName: string
+          status: string
+        }>
+      }
+    ).data
+    const updatedTimeSession = sessions.find(({ id }) => id === 'sess-001')
+    expect(updatedTimeSession).toMatchObject({ status: 'cancelled' })
+    expect(Date.parse(updatedTimeSession?.startAt ?? '')).toBe(
+      Date.parse('2027-03-21T09:30:00+08:00')
+    )
+    expect(Date.parse(updatedTimeSession?.endAt ?? '')).toBe(
+      Date.parse('2027-03-21T10:30:00+08:00')
+    )
+    expect(sessions.find(({ id }) => id === 'sess-002')).toMatchObject({
+      speakerName: '更新後講者',
+      status: 'changed'
+    })
+
+    const replay = await jsonRequest(
+      `/api/session-updates?since=${published[0].id - 1}`
+    )
+    expect(replay.response.status).toBe(200)
+    expect(
+      (
+        replay.data as {
+          data: Array<{
+            id: number
+            sessionId: string
+            updateType: string
+            payload: unknown
+          }>
+        }
+      ).data
+    ).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: published[0].id,
+          sessionId: 'sess-001',
+          updateType: 'time_change',
+          payload: changes[0].payload
+        }),
+        expect.objectContaining({
+          id: published[1].id,
+          sessionId: 'sess-002',
+          updateType: 'speaker_change',
+          payload: changes[1].payload
+        }),
+        expect.objectContaining({
+          id: published[2].id,
+          sessionId: 'sess-001',
+          updateType: 'cancelled',
+          payload: changes[2].payload
+        })
+      ])
+    )
+  })
+
+  it.each([
+    ['missing sessionId', { updateType: 'cancelled' }],
+    ['blank sessionId', { sessionId: '  ', updateType: 'cancelled' }],
+    ['non-string sessionId', { sessionId: 123, updateType: 'cancelled' }],
+    ['missing updateType', { sessionId: 'sess-001' }],
+    [
+      'unsupported updateType',
+      { sessionId: 'sess-001', updateType: 'invalid' }
+    ],
+    [
+      'missing venueId',
+      { sessionId: 'sess-001', updateType: 'room_change', payload: {} }
+    ],
+    [
+      'non-string venueId',
+      {
+        sessionId: 'sess-001',
+        updateType: 'room_change',
+        payload: { venueId: 123 }
+      }
+    ],
+    [
+      'missing speakerName',
+      { sessionId: 'sess-001', updateType: 'speaker_change', payload: {} }
+    ],
+    [
+      'blank speakerName',
+      {
+        sessionId: 'sess-001',
+        updateType: 'speaker_change',
+        payload: { speakerName: '  ' }
+      }
+    ],
+    [
+      'non-string speakerName',
+      {
+        sessionId: 'sess-001',
+        updateType: 'speaker_change',
+        payload: { speakerName: 123 }
+      }
+    ],
+    [
+      'missing notice message',
+      { sessionId: 'sess-001', updateType: 'notice', payload: {} }
+    ],
+    [
+      'blank notice message',
+      {
+        sessionId: 'sess-001',
+        updateType: 'notice',
+        payload: { message: '  ' }
+      }
+    ],
+    [
+      'non-string notice message',
+      {
+        sessionId: 'sess-001',
+        updateType: 'notice',
+        payload: { message: 123 }
+      }
+    ],
+    [
+      'missing startAt',
+      {
+        sessionId: 'sess-001',
+        updateType: 'time_change',
+        payload: { endAt: '2027-03-21T10:30:00+08:00' }
+      }
+    ],
+    [
+      'missing endAt',
+      {
+        sessionId: 'sess-001',
+        updateType: 'time_change',
+        payload: { startAt: '2027-03-21T09:30:00+08:00' }
+      }
+    ],
+    [
+      'invalid date',
+      {
+        sessionId: 'sess-001',
+        updateType: 'time_change',
+        payload: { startAt: 'not-a-date', endAt: '2027-03-21T10:30:00+08:00' }
+      }
+    ],
+    [
+      'startAt equal to endAt',
+      {
+        sessionId: 'sess-001',
+        updateType: 'time_change',
+        payload: {
+          startAt: '2027-03-21T10:30:00+08:00',
+          endAt: '2027-03-21T10:30:00+08:00'
+        }
+      }
+    ],
+    [
+      'startAt later than endAt',
+      {
+        sessionId: 'sess-001',
+        updateType: 'time_change',
+        payload: {
+          startAt: '2027-03-21T10:40:00+08:00',
+          endAt: '2027-03-21T10:30:00+08:00'
+        }
+      }
+    ]
+  ])('returns 400 for invalid update payload: %s', async (_label, body) => {
+    const cookie = await loginAs()
+    const invalid = await jsonRequest('/api/session-updates', {
+      method: 'POST',
+      cookie,
+      body
+    })
+    expect(invalid.response.status).toBe(400)
+  })
+
+  it('returns 404 for a missing session without recording an event or mutation', async () => {
+    const cookie = await loginAs()
+    const beforeSessions = await jsonRequest('/api/sessions')
+    const beforeUpdates = await jsonRequest('/api/session-updates?since=0')
+
+    const missing = await jsonRequest('/api/session-updates', {
+      method: 'POST',
+      cookie,
+      body: {
+        sessionId: 'session-does-not-exist',
+        updateType: 'cancelled',
+        payload: {}
+      }
+    })
+    expect(missing.response.status).toBe(404)
+
+    const afterSessions = await jsonRequest('/api/sessions')
+    const afterUpdates = await jsonRequest('/api/session-updates?since=0')
+    expect(afterSessions.data).toEqual(beforeSessions.data)
+    expect(afterUpdates.data).toEqual(beforeUpdates.data)
+  })
+
+  it.each(['-1', 'not-a-number', '', '1.5', '1abc'])(
+    'returns 400 for invalid replay cursor %s',
+    async (since) => {
+      const invalid = await jsonRequest(`/api/session-updates?since=${since}`)
+      expect(invalid.response.status).toBe(400)
+    }
+  )
+
   it('replays missed session updates after reconnect via since cursor', async () => {
     const cookie = await loginAs()
     const first = await jsonRequest('/api/session-updates', {
