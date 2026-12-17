@@ -288,7 +288,11 @@ onBeforeUnmount(() => {
         <div class="attendee-actions">
           <button
             type="button"
-            :disabled="checkingIn"
+            :disabled="
+              checkingIn ||
+              attendee.status === 'replaced' ||
+              attendee.checkinAt !== null
+            "
             @click="
               submitCheckin(
                 attendee.registrationCode,
@@ -296,7 +300,13 @@ onBeforeUnmount(() => {
               )
             "
           >
-            報到
+            {{
+              attendee.status === 'replaced'
+                ? '已更換'
+                : attendee.checkinAt !== null
+                  ? '已報到'
+                  : '報到'
+            }}
           </button>
           <button
             type="button"

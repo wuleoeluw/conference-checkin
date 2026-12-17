@@ -142,31 +142,75 @@ test('prevents duplicate check-in for the same attendee', async ({ page }) => {
   await expect(checkinMessage).toBeVisible()
 })
 
-test('allows checking in from search results and blocks duplicate follow-up', async ({
+test('blocks stale duplicate check-in and disables already checked-in results', async ({
   page
 }) => {
   await loginAsStaff(page)
-  await openOnSiteRegistration(page)
   const suffix = Date.now().toString().slice(-8)
   const name = `查詢報到-${suffix}`
-  const onsiteForm = page.locator('.onsite-form')
   const checkinMessage = page.locator('.checkin-message')
 
-  await onsiteForm.getByLabel('姓名').fill(name)
-  await onsiteForm.getByLabel('公司名稱').fill('查詢測試公司')
-  await onsiteForm.getByLabel('手機').fill(`09${suffix}`)
-  await page.getByRole('button', { name: '建立並完成報到' }).click()
-  await expect(checkinMessage).toContainText('報到成功')
+  const createdAttendee = await page.evaluate(
+    async ({ attendeeName, mobile }) => {
+      const response = await fetch('/api/attendees/on-site', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          name: attendeeName,
+          companyName: '查詢測試公司',
+          mobile
+        })
+      })
+      return (await response.json()) as {
+        data: { registrationCode: string }
+      }
+    },
+    { attendeeName: name, mobile: `09${suffix}` }
+  )
 
   await openSearchFallback(page)
   await page.getByLabel('姓名或手機末三碼').fill(name)
   await page.getByRole('button', { name: '查詢' }).click()
   const attendeeCard = page.locator('.attendee-card', { hasText: name }).first()
+  await expect(attendeeCard.getByRole('button', { name: '報到' })).toBeEnabled()
+
+  const otherCounterCheckin = await page.evaluate(
+    async ({ registrationCode }) => {
+      const response = await fetch('/api/checkins', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          registrationCode,
+          channel: 'qr',
+          counterId: 'other-counter'
+        })
+      })
+      return {
+        status: response.status,
+        result: (
+          (await response.json()) as {
+            data: { log: { result: string } }
+          }
+        ).data.log.result
+      }
+    },
+    { registrationCode: createdAttendee.data.registrationCode }
+  )
+  expect(otherCounterCheckin).toEqual({ status: 200, result: 'success' })
+
   await attendeeCard.getByRole('button', { name: '報到' }).click()
-  await expect(checkinMessage).toContainText('請勿重複核發識別證')
+  await expect(checkinMessage).toContainText(
+    '已由先前的報到操作完成報到（可能是其他櫃台）；請勿重複核發識別證'
+  )
   await expect(page.locator('.checkin-panel > .checkin-message')).toBeVisible()
   await expect(page.locator('.primary-flow .checkin-message')).toHaveCount(0)
   await expect(page.locator('.fallback-flow .checkin-message')).toHaveCount(0)
+
+  await page.getByLabel('姓名或手機末三碼').fill(name)
+  await page.getByRole('button', { name: '查詢' }).click()
+  await expect(
+    attendeeCard.getByRole('button', { name: '已報到' })
+  ).toBeDisabled()
 })
 
 test('queues check-in while offline and syncs after reconnect', async ({
@@ -463,8 +507,9 @@ test('cancels and replaces attendees, then filters the admin directory', async (
   await expect(
     replacedCard.getByRole('button', { name: '取消報名' })
   ).toBeDisabled()
-  await replacedCard.getByRole('button', { name: '報到' }).click()
-  await expect(page.locator('.checkin-message')).toContainText('找不到參加者')
+  await expect(
+    replacedCard.getByRole('button', { name: '已更換' })
+  ).toBeDisabled()
 
   await page.getByLabel('姓名或手機末三碼').fill(cancelledName)
   await page.getByRole('button', { name: '查詢' }).click()
