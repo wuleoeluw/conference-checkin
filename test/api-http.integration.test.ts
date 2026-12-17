@@ -791,4 +791,111 @@ describe.sequential('existing HTTP APIs', () => {
     )
     expect(cancelCheckedIn.response.status).toBe(409)
   })
+
+  it('cancels attendees, blocks check-in, and filters the admin directory', async () => {
+    const cookie = await loginAs({
+      email: 'admin@conference.local',
+      password: 'admin1234'
+    })
+    const suffix = Date.now().toString().slice(-8)
+    const createAttendee = async (name: string, mobileSuffix: number) => {
+      const created = await jsonRequest('/api/attendees/on-site', {
+        method: 'POST',
+        cookie,
+        body: {
+          name,
+          companyName: `名單篩選公司-${suffix}`,
+          mobile: `09${(Number(suffix) + mobileSuffix).toString().slice(-8)}`
+        }
+      })
+      expect(created.response.status).toBe(200)
+      return (
+        created.data as { data: { id: string; registrationCode: string } }
+      ).data
+    }
+
+    const cancelledTarget = await createAttendee(`取消流程-${suffix}`, 1)
+    const checkedInTarget = await createAttendee(`已報到流程-${suffix}`, 2)
+    const notCheckedInTarget = await createAttendee(`未報到流程-${suffix}`, 3)
+
+    const cancelled = await jsonRequest(
+      `/api/attendees/${cancelledTarget.id}/cancel`,
+      { method: 'POST', cookie }
+    )
+    expect(cancelled.response.status).toBe(200)
+    expect(cancelled.data).toMatchObject({
+      data: { id: cancelledTarget.id, status: 'cancelled', checkinAt: null }
+    })
+
+    const cancelledCheckin = await jsonRequest('/api/checkins', {
+      method: 'POST',
+      cookie,
+      body: {
+        registrationCode: cancelledTarget.registrationCode,
+        channel: 'qr',
+        counterId: 'counter-test'
+      }
+    })
+    expect(cancelledCheckin.response.status).toBe(404)
+    expect(cancelledCheckin.data).toMatchObject({
+      data: {
+        attendee: { status: 'cancelled', checkinAt: null },
+        log: { result: 'not_found' }
+      }
+    })
+
+    const checkedIn = await jsonRequest('/api/checkins', {
+      method: 'POST',
+      cookie,
+      body: {
+        registrationCode: checkedInTarget.registrationCode,
+        channel: 'qr',
+        counterId: 'counter-test'
+      }
+    })
+    expect(checkedIn.response.status).toBe(200)
+
+    const cancelledFilter = await jsonRequest(
+      `/api/attendees?status=cancelled&q=${encodeURIComponent(suffix)}`,
+      { cookie }
+    )
+    expect(cancelledFilter.data).toMatchObject({
+      count: 1,
+      data: [{ id: cancelledTarget.id, status: 'cancelled' }]
+    })
+
+    const checkedInFilter = await jsonRequest(
+      `/api/attendees?status=registered&checkin=checked_in&q=${encodeURIComponent(
+        `名單篩選公司-${suffix}`
+      )}`,
+      { cookie }
+    )
+    expect(checkedInFilter.data).toMatchObject({
+      count: 1,
+      data: [
+        {
+          id: checkedInTarget.id,
+          status: 'registered',
+          checkinAt: expect.any(String)
+        }
+      ]
+    })
+
+    const notCheckedInFilter = await jsonRequest(
+      `/api/attendees?checkin=not_checked_in&q=${encodeURIComponent(
+        notCheckedInTarget.registrationCode
+      )}`,
+      { cookie }
+    )
+    expect(notCheckedInFilter.data).toMatchObject({
+      count: 1,
+      data: [
+        {
+          id: notCheckedInTarget.id,
+          status: 'registered',
+          checkinAt: null
+        }
+      ]
+    })
+  })
 })

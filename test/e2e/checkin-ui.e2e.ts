@@ -393,3 +393,141 @@ test('shows company names for same-name attendee search results', async ({
   await expect(offlineAttendeeList).toContainText('乙公司')
   await expect(offlineAttendeeList).toContainText('快取報到狀態未即時更新')
 })
+
+test('cancels and replaces attendees, then filters the admin directory', async ({
+  page
+}) => {
+  await loginAsStaff(page)
+  const suffix = Date.now().toString().slice(-8)
+  const companyName = `管理流程公司-${suffix}`
+  const replacementOriginalName = `待更換參加者-${suffix}`
+  const cancelledName = `待取消參加者-${suffix}`
+  const notCheckedInName = `未報到參加者-${suffix}`
+
+  const createAttendee = async (
+    name: string,
+    mobileSuffix: number
+  ): Promise<void> => {
+    const result = await page.evaluate(
+      async ({ attendeeName, company, suffix: mobileTail }) => {
+        const response = await fetch('/api/attendees/on-site', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            name: attendeeName,
+            companyName: company,
+            mobile: `09${mobileTail}`
+          })
+        })
+        return {
+          status: response.status
+        }
+      },
+      {
+        attendeeName: name,
+        company: companyName,
+        suffix: (Number(suffix) + mobileSuffix).toString().slice(-8)
+      }
+    )
+    expect(result.status).toBe(200)
+  }
+
+  await createAttendee(replacementOriginalName, 1)
+  await createAttendee(cancelledName, 2)
+  await createAttendee(notCheckedInName, 3)
+
+  await openSearchFallback(page)
+  await page.getByLabel('姓名或手機末三碼').fill(replacementOriginalName)
+  await page.getByRole('button', { name: '查詢' }).click()
+  await page
+    .locator('.attendee-card')
+    .filter({ hasText: replacementOriginalName })
+    .getByRole('button', { name: '更換人員' })
+    .click()
+  const replacementDialog = page.getByRole('dialog', { name: '更換參加者' })
+  await replacementDialog.getByLabel('新參加者姓名').fill(`新參加者-${suffix}`)
+  await replacementDialog.getByLabel('手機').fill(`098${suffix.slice(-7)}`)
+  await replacementDialog
+    .getByRole('button', { name: '確認更換並報到' })
+    .click()
+  await expect(page.locator('.checkin-message')).toContainText('報到成功')
+
+  await page.getByLabel('姓名或手機末三碼').fill(replacementOriginalName)
+  await page.getByRole('button', { name: '查詢' }).click()
+  const replacedCard = page
+    .locator('.attendee-card')
+    .filter({ hasText: replacementOriginalName })
+  await expect(
+    replacedCard.getByRole('button', { name: '更換人員' })
+  ).toBeDisabled()
+  await expect(
+    replacedCard.getByRole('button', { name: '取消報名' })
+  ).toBeDisabled()
+  await replacedCard.getByRole('button', { name: '報到' }).click()
+  await expect(page.locator('.checkin-message')).toContainText('找不到參加者')
+
+  await page.getByLabel('姓名或手機末三碼').fill(cancelledName)
+  await page.getByRole('button', { name: '查詢' }).click()
+  page.once('dialog', (dialog) => dialog.accept())
+  await page
+    .locator('.attendee-card')
+    .filter({ hasText: cancelledName })
+    .getByRole('button', { name: '取消報名' })
+    .click()
+  await expect(page.locator('.checkin-message')).toContainText('報名已取消')
+  await page.getByLabel('姓名或手機末三碼').fill(cancelledName)
+  await page.getByRole('button', { name: '查詢' }).click()
+  const cancelledCard = page
+    .locator('.attendee-card')
+    .filter({ hasText: cancelledName })
+  await cancelledCard.getByRole('button', { name: '報到' }).click()
+  await expect(page.locator('.checkin-message')).toContainText('找不到參加者')
+
+  await page.getByRole('button', { name: '登出' }).click()
+  await expect(
+    page.getByRole('heading', { name: '登入櫃台系統' })
+  ).toBeVisible()
+  await page.getByLabel('電子郵件').fill('admin@conference.local')
+  await page.getByLabel('密碼').fill('admin1234')
+  await page.getByRole('button', { name: '登入' }).click()
+  await page.getByRole('button', { name: '名單查閱' }).click()
+  await expect(page.getByRole('heading', { name: '名單查閱' })).toBeVisible()
+
+  const keyword = page.getByLabel('關鍵字')
+  const status = page.getByLabel('名單狀態')
+  const checkin = page.getByLabel('報到狀態')
+  const applyFilters = page.getByRole('button', { name: '套用篩選' })
+
+  await keyword.fill(companyName)
+  await status.selectOption('cancelled')
+  await applyFilters.click()
+  await expect(page.locator('.attendee-card')).toHaveCount(1)
+  await expect(page.locator('.attendee-card').first()).toContainText(
+    cancelledName
+  )
+  await expect(page.locator('.attendee-card').first()).toContainText('已取消')
+
+  await status.selectOption('replaced')
+  await applyFilters.click()
+  await expect(page.locator('.attendee-card')).toHaveCount(1)
+  await expect(page.locator('.attendee-card').first()).toContainText(
+    replacementOriginalName
+  )
+  await expect(page.locator('.attendee-card').first()).toContainText('已更換')
+
+  await keyword.fill(`新參加者-${suffix}`)
+  await status.selectOption('registered')
+  await checkin.selectOption('checked_in')
+  await applyFilters.click()
+  await expect(page.locator('.attendee-card')).toHaveCount(1)
+  await expect(page.locator('.attendee-card').first()).toContainText('已報到')
+
+  await keyword.fill(notCheckedInName)
+  await checkin.selectOption('not_checked_in')
+  await applyFilters.click()
+  await expect(page.locator('.attendee-card')).toHaveCount(1)
+  await expect(page.locator('.attendee-card').first()).toContainText(
+    '未報到參加者'
+  )
+  await expect(page.locator('.attendee-card').first()).toContainText('未報到')
+})
