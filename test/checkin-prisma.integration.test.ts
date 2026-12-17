@@ -1,6 +1,13 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { afterAll, describe, expect, it } from 'vitest'
 import { PrismaClient } from '@prisma/client'
+import {
+  cancelRegisteredAttendee,
+  getSessionUpdates,
+  importAttendees,
+  publishSessionUpdate,
+  replaceRegisteredAttendee
+} from '../server/utils/persistence'
 import { checkIn } from '../server/repositories/checkins'
 import { hashPassword } from '../server/utils/password'
 
@@ -10,6 +17,20 @@ const enabled =
 const apiPort = 3218
 const apiBaseUrl = `http://127.0.0.1:${apiPort}`
 let apiServer: ChildProcess | undefined
+
+async function withPrismaMode<T>(task: () => Promise<T>): Promise<T> {
+  const previousPersistenceMode = process.env.PERSISTENCE_MODE
+  process.env.PERSISTENCE_MODE = 'prisma'
+  try {
+    return await task()
+  } finally {
+    if (previousPersistenceMode === undefined) {
+      delete process.env.PERSISTENCE_MODE
+    } else {
+      process.env.PERSISTENCE_MODE = previousPersistenceMode
+    }
+  }
+}
 
 async function waitForApiServer(): Promise<void> {
   const deadline = Date.now() + 60_000
@@ -236,5 +257,216 @@ describe.skipIf(!enabled)('Prisma check-in integration', () => {
         process.env.PERSISTENCE_MODE = previousPersistenceMode
       }
     }
+  })
+
+  it('rolls back all import writes if a later record violates a unique constraint', async () => {
+    await withPrismaMode(async () => {
+      const suffix = crypto.randomUUID()
+      const collisionCode = `IMPORT-${suffix}`
+      const existing = await prisma.attendee.create({
+        data: {
+          registrationCode: `EXISTING-${suffix}`,
+          ticketQrCode: `QR-EXISTING-${suffix}`,
+          name: 'Before Import',
+          companyName: 'CI',
+          mobile: `09${Date.now().toString().slice(-8)}`
+        }
+      })
+
+      try {
+        await expect(
+          importAttendees([
+            {
+              name: 'Updated By Import',
+              companyName: 'CI Updated',
+              mobile: existing.mobile
+            },
+            {
+              registrationCode: collisionCode,
+              name: 'First Duplicate',
+              companyName: 'CI',
+              mobile: `09${(Date.now() + 1).toString().slice(-8)}`
+            },
+            {
+              registrationCode: collisionCode,
+              name: 'Second Duplicate',
+              companyName: 'CI',
+              mobile: `09${(Date.now() + 2).toString().slice(-8)}`
+            }
+          ])
+        ).rejects.toThrow()
+
+        const [storedExisting, partialImports] = await Promise.all([
+          prisma.attendee.findUniqueOrThrow({ where: { id: existing.id } }),
+          prisma.attendee.findMany({
+            where: { registrationCode: collisionCode }
+          })
+        ])
+        expect(storedExisting.name).toBe('Before Import')
+        expect(storedExisting.companyName).toBe('CI')
+        expect(partialImports).toHaveLength(0)
+      } finally {
+        await prisma.attendee.delete({ where: { id: existing.id } })
+      }
+    })
+  })
+
+  it('persists a replacement together with its original, replacement, and staff record', async () => {
+    await withPrismaMode(async () => {
+      const suffix = crypto.randomUUID()
+      const staffId = `replacement-test-${suffix}`
+      const original = await prisma.attendee.create({
+        data: {
+          registrationCode: `ORIGINAL-${suffix}`,
+          ticketQrCode: `QR-ORIGINAL-${suffix}`,
+          name: 'Original Attendee',
+          companyName: 'CI',
+          mobile: `09${Date.now().toString().slice(-8)}`
+        }
+      })
+
+      let replacementId: string | undefined
+      try {
+        const result = await replaceRegisteredAttendee({
+          originalAttendeeId: original.id,
+          name: 'Replacement Attendee',
+          mobile: `09${(Date.now() + 1).toString().slice(-8)}`,
+          email: 'replacement@local.invalid',
+          reason: 'Unable to attend',
+          staffId
+        })
+        replacementId = result.replacement.id
+
+        const [storedOriginal, storedReplacement, storedRecord] =
+          await Promise.all([
+            prisma.attendee.findUniqueOrThrow({ where: { id: original.id } }),
+            prisma.attendee.findUniqueOrThrow({
+              where: { id: result.replacement.id }
+            }),
+            prisma.attendeeReplacement.findUniqueOrThrow({
+              where: { originalAttendeeId: original.id }
+            })
+          ])
+        expect(storedOriginal.status).toBe('replaced')
+        expect(storedReplacement.status).toBe('registered')
+        expect(storedReplacement.name).toBe('Replacement Attendee')
+        expect(storedRecord.newAttendeeId).toBe(storedReplacement.id)
+        expect(storedRecord.reason).toBe('Unable to attend')
+        expect(storedRecord.replacedByStaffId).toBe(staffId)
+        expect(result.replacementRecord.id).toBe(storedRecord.id)
+      } finally {
+        const replacementRecord = await prisma.attendeeReplacement.findUnique({
+          where: { originalAttendeeId: original.id }
+        })
+        if (replacementRecord) {
+          await prisma.attendeeReplacement.delete({
+            where: { id: replacementRecord.id }
+          })
+          replacementId = replacementRecord.newAttendeeId
+        }
+        if (replacementId) {
+          await prisma.attendee.deleteMany({ where: { id: replacementId } })
+        }
+        await prisma.attendee.deleteMany({
+          where: { id: original.id }
+        })
+        await prisma.staffUser.deleteMany({ where: { id: staffId } })
+      }
+    })
+  })
+
+  it('persists cancellation status and rejects a second cancellation', async () => {
+    await withPrismaMode(async () => {
+      const attendee = await prisma.attendee.create({
+        data: {
+          registrationCode: `CANCEL-${crypto.randomUUID()}`,
+          ticketQrCode: `QR-CANCEL-${crypto.randomUUID()}`,
+          name: 'Cancellation Test',
+          companyName: 'CI',
+          mobile: `09${Date.now().toString().slice(-8)}`
+        }
+      })
+
+      try {
+        const cancelled = await cancelRegisteredAttendee(attendee.id)
+        expect(cancelled.status).toBe('cancelled')
+        await expect(cancelRegisteredAttendee(attendee.id)).rejects.toThrow(
+          'ATTENDEE_NOT_CANCELLABLE'
+        )
+        const stored = await prisma.attendee.findUniqueOrThrow({
+          where: { id: attendee.id }
+        })
+        expect(stored.status).toBe('cancelled')
+      } finally {
+        await prisma.attendee.delete({ where: { id: attendee.id } })
+      }
+    })
+  })
+
+  it('publishes a session change with matching persisted session and event data', async () => {
+    await withPrismaMode(async () => {
+      const suffix = crypto.randomUUID()
+      const staffId = `session-update-test-${suffix}`
+      const [originalVenue, updatedVenue] = await Promise.all([
+        prisma.venue.create({
+          data: { name: `Original Venue ${suffix}`, capacity: 30 }
+        }),
+        prisma.venue.create({
+          data: { name: `Updated Venue ${suffix}`, capacity: 40 }
+        })
+      ])
+      const session = await prisma.session.create({
+        data: {
+          title: `Prisma Update Test ${suffix}`,
+          speakerName: 'Test Speaker',
+          venueId: originalVenue.id,
+          startAt: new Date('2027-01-01T10:00:00.000Z'),
+          endAt: new Date('2027-01-01T11:00:00.000Z')
+        }
+      })
+
+      try {
+        const update = await publishSessionUpdate({
+          sessionId: session.id,
+          updateType: 'room_change',
+          payload: { venueId: updatedVenue.id },
+          staffId
+        })
+        const [storedSession, storedEvent, listedEvents] = await Promise.all([
+          prisma.session.findUniqueOrThrow({ where: { id: session.id } }),
+          prisma.sessionUpdate.findUniqueOrThrow({
+            where: { id: update.id }
+          }),
+          getSessionUpdates(update.id - 1)
+        ])
+
+        expect(storedSession.status).toBe('changed')
+        expect(storedSession.venueId).toBe(updatedVenue.id)
+        expect(storedEvent.sessionId).toBe(storedSession.id)
+        expect(storedEvent.updateType).toBe('room_change')
+        expect(storedEvent.payloadJson).toEqual({ venueId: updatedVenue.id })
+        expect(storedEvent.createdByStaffId).toBe(staffId)
+        expect(listedEvents).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              id: update.id,
+              sessionId: storedSession.id,
+              updateType: 'room_change',
+              payload: { venueId: updatedVenue.id },
+              createdByStaffId: staffId
+            })
+          ])
+        )
+      } finally {
+        await prisma.sessionUpdate.deleteMany({
+          where: { sessionId: session.id }
+        })
+        await prisma.session.delete({ where: { id: session.id } })
+        await prisma.venue.deleteMany({
+          where: { id: { in: [originalVenue.id, updatedVenue.id] } }
+        })
+        await prisma.staffUser.deleteMany({ where: { id: staffId } })
+      }
+    })
   })
 })
