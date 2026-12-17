@@ -228,6 +228,14 @@ export function useCheckin(initialCounterId: string) {
     saveQueue()
   }
 
+  function removeOfflineSearchResult(registrationCode: string): boolean {
+    const previousLength = offlineSearchResults.value.length
+    offlineSearchResults.value = offlineSearchResults.value.filter(
+      (attendee) => attendee.registrationCode !== registrationCode
+    )
+    return offlineSearchResults.value.length !== previousLength
+  }
+
   async function searchAttendees(): Promise<void> {
     const query = searchQuery.value.trim()
     if (!query) {
@@ -301,17 +309,20 @@ export function useCheckin(initialCounterId: string) {
         checkinMessageType.value = 'success'
         checkinCode.value = ''
         if (channel === 'name' || channel === 'mobile') {
-          searchQuery.value = ''
-          searchResults.value = []
+          if (!removeOfflineSearchResult(code)) {
+            searchQuery.value = ''
+            searchResults.value = []
+          }
         }
       } else if (response.data.log.result === 'duplicate') {
         checkinMessage.value = `${response.data.attendee?.name ?? '參加者'} 已由先前的報到操作完成報到（可能是其他櫃台）；請勿重複核發識別證。`
         checkinMessageType.value = 'duplicate'
         checkinCode.value = ''
         if (channel === 'name' || channel === 'mobile') {
-          searchQuery.value = ''
-          searchResults.value = []
-          offlineSearchResults.value = []
+          if (!removeOfflineSearchResult(code)) {
+            searchQuery.value = ''
+            searchResults.value = []
+          }
         }
       }
     } catch (error) {
@@ -329,13 +340,18 @@ export function useCheckin(initialCounterId: string) {
         (!statusCode && !(error as Error)?.message?.includes('401'))
       ) {
         queueCheckin(code, channel)
+        const wasOfflineSearchResult =
+          (channel === 'name' || channel === 'mobile') &&
+          removeOfflineSearchResult(code)
         checkinMessage.value =
           '網路中斷，報到尚未確認。恢復連線後會送出核對；伺服器確認成功前不算完成報到，請勿交付正式識別證。'
         checkinMessageType.value = 'pending'
         checkinCode.value = ''
         if (channel === 'name' || channel === 'mobile') {
-          searchQuery.value = ''
-          searchResults.value = []
+          if (!wasOfflineSearchResult) {
+            searchQuery.value = ''
+            searchResults.value = []
+          }
         }
       }
     } finally {
