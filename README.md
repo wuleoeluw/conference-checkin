@@ -320,6 +320,8 @@ RUN_PRISMA_INTEGRATION=true pnpm test -- checkin-prisma.integration
 
 CI（[ci.yml](.github/workflows/ci.yml)）會執行格式檢查、lint、unit/domain 測試、build、API HTTP 整合測試及 UI E2E；Prisma 整合測試則使用 CI 專用 PostgreSQL service 套用 migration 後執行，不需要 Vercel 環境變數，也不會連到正式資料庫。
 
+Prisma 整合測試除了報到併發，也會驗證匯入交易失敗時回滾所有異動、替換參加者與替換紀錄一致、取消狀態寫入資料庫，以及發布場次異動後場次資料與事件紀錄一致。
+
 ### 3. 部署後手動驗收
 
 請在 Vercel 的 Preview 部署手動驗收，建議連接獨立的測試資料庫，避免手動操作影響正式資料。部署資料庫 migration 時使用：
