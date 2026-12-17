@@ -303,7 +303,7 @@ pnpm test:ui
 pnpm build
 ```
 
-`pnpm test -- domain` 執行 `domain.test.ts` 中的 domain 測試；`pnpm test -- offline-attendee-cache` 驗證離線名單快取的 24 小時期限、損毀資料清除及允許保存的欄位。`api-http.integration` 會在本機預設使用 `nuxt dev` 啟動測試伺服器；在 CI（`CI=true`）則使用 `nuxt build + nuxt preview`，並涵蓋 CSV 預覽與匯入、名單狀態／報到狀態／關鍵字篩選，以及取消後拒絕報到。`test:ui` 使用 Playwright Chromium mobile viewport 驗證登入、重複報到防呆、取消與替換後原參加者不可再報到，以及管理員名單查閱的狀態、報到狀態和關鍵字篩選；既有 E2E 也涵蓋離線快取搜尋、離線排隊及恢復連線後同步。目前尚未涵蓋重新載入後恢復佇列、同步中斷後重試及同票券佇列去重。測試以 `nuxt build + nuxt preview` 啟動全新伺服器。
+`pnpm test -- domain` 執行 `domain.test.ts` 中的 domain 測試；`pnpm test -- offline-attendee-cache` 驗證離線名單快取的 24 小時期限、損毀資料清除及允許保存的欄位。`api-http.integration` 會在本機預設使用 `nuxt dev` 啟動測試伺服器；在 CI（`CI=true`）則使用 `nuxt build + nuxt preview`，並涵蓋登入／登出、登出後受保護 API 拒絕未登入請求、錯誤簽章與過期 session 拒絕、CSV 預覽與匯入、名單狀態／報到狀態／關鍵字篩選，以及取消後拒絕報到。`test:ui` 使用 Playwright Chromium mobile viewport 驗證登入、重複報到防呆、取消與替換後原參加者不可再報到，以及管理員名單查閱的狀態、報到狀態和關鍵字篩選；既有 E2E 也涵蓋離線快取搜尋、離線排隊及恢復連線後同步。目前尚未涵蓋重新載入後恢復佇列、同步中斷後重試及同票券佇列去重。測試以 `nuxt build + nuxt preview` 啟動全新伺服器。
 
 需要 PostgreSQL 的 Prisma 整合測試是選用的本機設定；未設定時可略過。請使用獨立的測試資料庫，不要連正式資料庫。在未提交的本機 `.env` 設定以下變數後，先套用 migration，再執行測試：
 
