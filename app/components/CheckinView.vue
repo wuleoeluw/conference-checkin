@@ -301,7 +301,9 @@ onBeforeUnmount(() => {
           <button
             type="button"
             class="secondary-action"
-            :disabled="attendee.status !== 'registered'"
+            :disabled="
+              attendee.status !== 'registered' || attendee.checkinAt !== null
+            "
             @click="beginReplacement(attendee)"
           >
             更換人員

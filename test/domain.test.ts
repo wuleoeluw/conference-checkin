@@ -100,6 +100,22 @@ describe('attendee replacement', () => {
     expect(result.replacementRecord.originalAttendeeId).toBe('att-001')
     expect(result.replacementRecord.newAttendeeId).toBe(result.replacement.id)
 
+    const checkedInReplacement = checkInByRegistrationCode({
+      registrationCode: result.replacement.registrationCode,
+      channel: 'name',
+      counterId: 'counter-1',
+      operatorId: 'staff-001'
+    })
+    expect(checkedInReplacement.log.result).toBe('success')
+    expect(() =>
+      replaceAttendee({
+        originalAttendeeId: result.replacement.id,
+        name: '王小美',
+        mobile: '0955222333',
+        staffId: 'staff-001'
+      })
+    ).toThrow('ATTENDEE_NOT_REPLACEABLE')
+
     expect(() =>
       replaceAttendee({
         originalAttendeeId: 'att-001',

@@ -279,12 +279,16 @@ export async function replaceRegisteredAttendee(
       where: { id: input.originalAttendeeId }
     })
     if (!original) throw new Error('ATTENDEE_NOT_FOUND')
-    if (original.status !== 'registered') {
+    if (original.status !== 'registered' || original.checkinAt !== null) {
       throw new Error('ATTENDEE_NOT_REPLACEABLE')
     }
     const { registrationCode, ticketQrCode } = registrationValues()
     const replaced = await tx.attendee.updateMany({
-      where: { id: original.id, status: 'registered' },
+      where: {
+        id: original.id,
+        status: 'registered',
+        checkinAt: null
+      },
       data: { status: 'replaced' }
     })
     if (replaced.count !== 1) throw new Error('ATTENDEE_NOT_REPLACEABLE')

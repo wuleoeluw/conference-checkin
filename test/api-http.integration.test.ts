@@ -507,9 +507,24 @@ describe.sequential('existing HTTP APIs', () => {
       body: { name: '替換後參加者', mobile: '0999888777' }
     })
     expect(replaced.response.status).toBe(200)
+    const replacement = (
+      replaced.data as {
+        data: { replacement: { id: string; registrationCode: string } }
+      }
+    ).data.replacement
+    const checkedInReplacement = await jsonRequest('/api/checkins', {
+      method: 'POST',
+      cookie,
+      body: {
+        registrationCode: replacement.registrationCode,
+        channel: 'name',
+        counterId: 'counter-test'
+      }
+    })
+    expect(checkedInReplacement.response.status).toBe(200)
 
     const replaceAgain = await jsonRequest(
-      `/api/attendees/${attendeeId}/replace`,
+      `/api/attendees/${replacement.id}/replace`,
       {
         method: 'POST',
         cookie,

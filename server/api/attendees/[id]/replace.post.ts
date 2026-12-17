@@ -53,7 +53,8 @@ export default defineEventHandler(async (event) => {
     ) {
       throw createError({
         statusCode: 409,
-        statusMessage: 'Attendee has already been cancelled or replaced.'
+        statusMessage:
+          'Attendee has already checked in, been cancelled, or been replaced.'
       })
     }
 

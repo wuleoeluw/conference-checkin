@@ -304,6 +304,12 @@ export function useCheckin(initialCounterId: string) {
           counterId: counterId.value.trim() || 'counter-unknown'
         }
       })
+      const checkedInAttendee = response.data.attendee
+      if (checkedInAttendee) {
+        searchResults.value = searchResults.value.map((attendee) =>
+          attendee.id === checkedInAttendee.id ? checkedInAttendee : attendee
+        )
+      }
       if (response.data.log.result === 'success') {
         checkinMessage.value = `${response.data.attendee?.name ?? '參加者'} 報到成功`
         checkinMessageType.value = 'success'
@@ -508,6 +514,11 @@ export function useCheckin(initialCounterId: string) {
   }
 
   function beginReplacement(attendee: Attendee): void {
+    if (attendee.status !== 'registered' || attendee.checkinAt !== null) {
+      checkinMessage.value = '已報到、取消或更換的參加者不可再次更換。'
+      checkinMessageType.value = 'error'
+      return
+    }
     replacingAttendee.value = attendee
     Object.assign(replacementForm, {
       name: '',
@@ -521,6 +532,12 @@ export function useCheckin(initialCounterId: string) {
   async function replaceSelectedAttendee(): Promise<void> {
     const original = replacingAttendee.value
     if (!original) return
+    if (original.status !== 'registered' || original.checkinAt !== null) {
+      replacingAttendee.value = null
+      checkinMessage.value = '已報到、取消或更換的參加者不可再次更換。'
+      checkinMessageType.value = 'error'
+      return
+    }
     replacing.value = true
     clearMessage()
     try {

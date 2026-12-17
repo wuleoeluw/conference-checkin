@@ -224,7 +224,10 @@ export function replaceAttendee(input: ReplacementInput): {
   if (!originalAttendee) {
     throw new Error('ATTENDEE_NOT_FOUND')
   }
-  if (originalAttendee.status !== 'registered') {
+  if (
+    originalAttendee.status !== 'registered' ||
+    originalAttendee.checkinAt !== null
+  ) {
     throw new Error('ATTENDEE_NOT_REPLACEABLE')
   }
 
