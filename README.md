@@ -299,11 +299,13 @@ pnpm lint
 pnpm test
 pnpm test -- domain
 pnpm test -- api-http.integration
+pnpm test -- offline-attendee-cache
+pnpm test -- checkin-concurrency
 pnpm test:ui
 pnpm build
 ```
 
-`pnpm test -- domain` 執行 `domain.test.ts` 中的 domain 測試；`pnpm test -- offline-attendee-cache` 驗證離線名單快取的 24 小時期限、損毀資料清除及允許保存的欄位。`api-http.integration` 會在本機預設使用 `nuxt dev` 啟動測試伺服器；在 CI（`CI=true`）則使用 `nuxt build + nuxt preview`，並涵蓋登入／登出、登出後受保護 API 拒絕未登入請求、錯誤簽章與過期 session 拒絕、CSV 預覽與匯入、名單狀態／報到狀態／關鍵字篩選，以及取消後拒絕報到。`test:ui` 使用 Playwright Chromium mobile viewport 驗證登入、重複報到防呆、取消與替換後原參加者不可再報到，以及管理員名單查閱的狀態、報到狀態和關鍵字篩選；既有 E2E 也涵蓋離線快取搜尋、離線排隊及恢復連線後同步。目前尚未涵蓋重新載入後恢復佇列、同步中斷後重試及同票券佇列去重。測試以 `nuxt build + nuxt preview` 啟動全新伺服器。
+`pnpm test -- domain` 執行 `domain.test.ts` 中的 domain 測試；`pnpm test -- offline-attendee-cache` 驗證離線名單快取的 24 小時期限、損毀資料清除及允許保存的欄位。`pnpm test -- checkin-concurrency` 驗證 8 個櫃台同時操作同一張票時只有一次成功，並確認整批操作在 3 秒內完成。`api-http.integration` 會在本機預設使用 `nuxt dev` 啟動測試伺服器；在 CI（`CI=true`）則使用 `nuxt build + nuxt preview`，並涵蓋登入／登出、登出後受保護 API 拒絕未登入請求、權限矩陣、錯誤簽章與過期 session 拒絕、CSV 預覽與匯入、現場報名與搜尋、場地人數更新、名單狀態／報到狀態／關鍵字篩選、取消後拒絕報到，以及場次不存在時不留下場次異動或事件。`test:ui` 使用 Playwright Chromium mobile viewport 驗證登入、重複報到防呆、取消與替換後原參加者不可再報到，以及管理員名單查閱的狀態、報到狀態和關鍵字篩選；E2E 也驗證另一個用戶端不重新整理即可看到場次／場地更新、由搜尋結果報到、同名參加者以公司名稱辨識，以及離線快取搜尋、離線排隊及恢復連線後同步。目前尚未涵蓋重新載入後恢復佇列、同步中斷後重試及同票券佇列去重。測試以 `nuxt build + nuxt preview` 啟動全新伺服器。
 
 需要 PostgreSQL 的 Prisma 整合測試是選用的本機設定；未設定時可略過。請使用獨立的測試資料庫，不要連正式資料庫。在未提交的本機 `.env` 設定以下變數後，先套用 migration，再執行測試：
 
@@ -320,7 +322,7 @@ RUN_PRISMA_INTEGRATION=true pnpm test -- checkin-prisma.integration
 
 CI（[ci.yml](.github/workflows/ci.yml)）會執行格式檢查、lint、unit/domain 測試、build、API HTTP 整合測試及 UI E2E；Prisma 整合測試則使用 CI 專用 PostgreSQL service 套用 migration 後執行，不需要 Vercel 環境變數，也不會連到正式資料庫。
 
-Prisma 整合測試除了報到併發，也會驗證匯入交易失敗時回滾所有異動、替換參加者與替換紀錄一致、取消狀態寫入資料庫，以及發布場次異動後場次資料與事件紀錄一致。
+Prisma 整合測試除了報到併發，也會驗證匯入交易失敗時回滾所有異動、替換參加者與替換紀錄一致、取消狀態寫入資料庫，以及發布場次異動後場次資料與事件紀錄一致。若發布異動失敗，不應寫入場次變更或事件；另驗證時間、講者及取消異動及其事件的持久化。
 
 ### 3. 部署後手動驗收
 
