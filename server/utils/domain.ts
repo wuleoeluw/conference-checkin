@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto'
-import { EventEmitter } from 'node:events'
 import type {
   Attendee,
   AttendeeReplacement,
@@ -106,7 +105,6 @@ const sessions: Session[] = seedSessions.map((item) => ({ ...item }))
 
 const sessionUpdates: SessionUpdate[] = []
 let sessionUpdateSequence = 0
-const updateBus = new EventEmitter()
 
 function nowIso(): string {
   return new Date().toISOString()
@@ -147,10 +145,6 @@ export function updateVenueOccupied(venueId: string, occupied: number) {
 
   venue.occupied = occupied
   const updated = listVenueOccupancy().find((item) => item.id === venueId)!
-  updateBus.emit('venue_update', {
-    venue: updated,
-    updatedAt: nowIso()
-  })
   return updated
 }
 
@@ -390,25 +384,7 @@ export function createSessionUpdate(
     }
   }
 
-  updateBus.emit('session_update', update)
   return update
-}
-
-export function subscribeSessionUpdates(
-  listener: (update: SessionUpdate) => void
-): () => void {
-  updateBus.on('session_update', listener)
-  return () => updateBus.off('session_update', listener)
-}
-
-export function subscribeVenueUpdates(
-  listener: (update: {
-    venue: ReturnType<typeof listVenueOccupancy>[number]
-    updatedAt: string
-  }) => void
-): () => void {
-  updateBus.on('venue_update', listener)
-  return () => updateBus.off('venue_update', listener)
 }
 
 export function bulkImportAttendees(
