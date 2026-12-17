@@ -305,7 +305,38 @@ pnpm test:ui
 pnpm build
 ```
 
-`pnpm test -- domain` 執行 `domain.test.ts` 中的 domain 測試；`pnpm test -- offline-attendee-cache` 驗證離線名單快取的 24 小時期限、損毀資料清除及允許保存的欄位。`pnpm test -- checkin-concurrency` 驗證 8 個櫃台同時操作同一張票時只有一次成功，並確認整批操作在 3 秒內完成。`api-http.integration` 會在本機預設使用 `nuxt dev` 啟動測試伺服器；在 CI（`CI=true`）則使用 `nuxt build + nuxt preview`，並涵蓋登入／登出、登出後受保護 API 拒絕未登入請求、權限矩陣、錯誤簽章與過期 session 拒絕、CSV 預覽與匯入、現場報名與搜尋、場地人數更新、名單狀態／報到狀態／關鍵字篩選、取消後拒絕報到，以及場次不存在時不留下場次異動或事件。`test:ui` 使用 Playwright Chromium mobile viewport 驗證登入、重複報到防呆、取消與替換後原參加者不可再報到，以及管理員名單查閱的狀態、報到狀態和關鍵字篩選；E2E 也驗證另一個用戶端不重新整理即可看到場次／場地更新、由搜尋結果報到、同名參加者以公司名稱辨識，以及離線快取搜尋、離線排隊及恢復連線後同步。目前尚未涵蓋重新載入後恢復佇列、同步中斷後重試及同票券佇列去重。測試以 `nuxt build + nuxt preview` 啟動全新伺服器。
+#### 測試範圍
+
+- **Domain 測試**（`pnpm test -- domain`）：執行 `domain.test.ts` 中的 domain 測試。
+- **離線名單快取**（`pnpm test -- offline-attendee-cache`）：驗證 24 小時期限、損毀資料清除，以及允許保存的欄位。
+- **報到併發測試**（`pnpm test -- checkin-concurrency`）：模擬 8 個櫃台同時操作同一張票，確認只有一次操作成功，且整批操作在 3 秒內完成。
+
+#### API 整合測試
+
+`pnpm test -- api-http.integration` 會啟動測試伺服器：本機預設使用 `nuxt dev`，CI（`CI=true`）則使用 `nuxt build + nuxt preview`。
+
+測試涵蓋：
+
+- 登入、登出，以及登出後，受保護 API 會拒絕未登入請求
+- 權限矩陣、錯誤簽章與過期 session 拒絕
+- CSV 預覽與匯入、現場報名與搜尋
+- 場地人數更新，以及名單狀態、報到狀態和關鍵字篩選
+- 取消報名後拒絕報到
+- 場次不存在時，不留下場次異動或事件
+
+#### UI 與 E2E 測試
+
+`pnpm test:ui` 使用 Playwright Chromium 的 mobile viewport 執行測試，並以 `nuxt build + nuxt preview` 啟動全新伺服器。
+
+測試涵蓋：
+
+- 登入、重複報到防呆，以及取消或替換後原參加者不可再報到
+- 管理員名單查閱：依狀態、報到狀態及關鍵字篩選
+- 另一個用戶端不重新整理即可看到場次或場地更新
+- 從搜尋結果報到，以及以公司名稱辨識同名參加者
+- 離線快取搜尋、離線排隊，以及恢復連線後同步
+
+**目前尚未涵蓋**：重新載入後恢復佇列、同步中斷後重試，以及同票券佇列去重。
 
 需要 PostgreSQL 的 Prisma 整合測試是選用的本機設定；未設定時可略過。請使用獨立的測試資料庫，不要連正式資料庫。在未提交的本機 `.env` 設定以下變數後，先套用 migration，再執行測試：
 
