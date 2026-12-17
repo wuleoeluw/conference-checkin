@@ -477,8 +477,12 @@ export function syncImportedAttendees(
     email?: string | null
   }>
 ): Array<{ attendee: Attendee; action: 'create' | 'update' | 'unchanged' }> {
-  return previewImportedAttendees(records).map((item) => {
-    if (item.action === 'conflict') throw new Error('IMPORT_CONFLICT')
+  const preview = previewImportedAttendees(records)
+  if (preview.some((item) => item.action === 'conflict')) {
+    throw new Error('IMPORT_CONFLICT')
+  }
+
+  return preview.map((item) => {
     if (item.action === 'create') {
       const attendee = createOnSiteAttendee(item.record)
       return { attendee, action: 'create' }

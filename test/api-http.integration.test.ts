@@ -244,6 +244,222 @@ describe.sequential('existing HTTP APIs', () => {
     expect(publishByUnauthorizedStaff.response.status).toBe(403)
   })
 
+  it('previews and imports CSV attendees idempotently and rejects conflicts atomically', async () => {
+    const adminCookie = await loginAs({
+      email: 'admin@conference.local',
+      password: 'admin1234'
+    })
+    const staffCookie = await loginAs()
+    const suffix = Date.now().toString().slice(-8)
+    const newMobile = `098${suffix}`
+    const csv = [
+      'registration_code,name,company_name,mobile,email',
+      'REG-2026-001,王小明,星辰科技,0911222333,ming.wang@example.com',
+      'REG-2026-002,陳怡君,遠望顧問股份有限公司,0922444555,yi.updated@example.com',
+      `,新增參加者,測試新公司,${newMobile},csv-new@example.com`
+    ].join('\n')
+
+    const preview = await jsonRequest('/api/import/attendees/preview', {
+      method: 'POST',
+      cookie: adminCookie,
+      body: { csv }
+    })
+    expect(preview.response.status).toBe(200)
+    expect(preview.data).toMatchObject({
+      count: 3,
+      conflicts: 0,
+      data: [
+        {
+          record: {
+            registrationCode: 'REG-2026-001',
+            name: '王小明',
+            companyName: '星辰科技',
+            mobile: '0911222333',
+            email: 'ming.wang@example.com'
+          },
+          action: 'unchanged',
+          attendee: {
+            id: 'att-001',
+            registrationCode: 'REG-2026-001',
+            name: '王小明',
+            companyName: '星辰科技',
+            mobile: '0911222333',
+            email: 'ming.wang@example.com',
+            status: 'registered',
+            ticketQrCode: 'QR-REG-2026-001',
+            checkinAt: null
+          }
+        },
+        {
+          record: {
+            registrationCode: 'REG-2026-002',
+            name: '陳怡君',
+            companyName: '遠望顧問股份有限公司',
+            mobile: '0922444555',
+            email: 'yi.updated@example.com'
+          },
+          action: 'update',
+          attendee: {
+            id: 'att-002',
+            registrationCode: 'REG-2026-002',
+            name: '陳怡君',
+            companyName: '遠望顧問',
+            mobile: '0922444555',
+            email: 'yi.chen@example.com',
+            status: 'registered',
+            ticketQrCode: 'QR-REG-2026-002',
+            checkinAt: null
+          }
+        },
+        {
+          record: {
+            name: '新增參加者',
+            companyName: '測試新公司',
+            mobile: newMobile,
+            email: 'csv-new@example.com'
+          },
+          action: 'create',
+          attendee: null
+        }
+      ]
+    })
+
+    const imported = await jsonRequest('/api/import/attendees', {
+      method: 'POST',
+      cookie: adminCookie,
+      body: { csv }
+    })
+    expect(imported.response.status).toBe(200)
+    expect(imported.data).toMatchObject({
+      count: 3,
+      created: 1,
+      updated: 1,
+      unchanged: 1,
+      data: [
+        { action: 'unchanged', attendee: { id: 'att-001' } },
+        {
+          action: 'update',
+          attendee: {
+            id: 'att-002',
+            companyName: '遠望顧問股份有限公司',
+            email: 'yi.updated@example.com'
+          }
+        },
+        {
+          action: 'create',
+          attendee: {
+            name: '新增參加者',
+            companyName: '測試新公司',
+            mobile: newMobile,
+            email: 'csv-new@example.com'
+          }
+        }
+      ]
+    })
+
+    const repeatedImport = await jsonRequest('/api/import/attendees', {
+      method: 'POST',
+      cookie: adminCookie,
+      body: { csv }
+    })
+    expect(repeatedImport.response.status).toBe(200)
+    expect(repeatedImport.data).toMatchObject({
+      count: 3,
+      created: 0,
+      updated: 0,
+      unchanged: 3,
+      data: [
+        { action: 'unchanged' },
+        { action: 'unchanged' },
+        { action: 'unchanged' }
+      ]
+    })
+    const newAttendee = await jsonRequest(
+      `/api/attendees?q=${encodeURIComponent(newMobile)}`,
+      { cookie: adminCookie }
+    )
+    expect((newAttendee.data as { data: Array<unknown> }).data).toHaveLength(1)
+
+    const cancelled = await jsonRequest('/api/attendees/att-002/cancel', {
+      method: 'POST',
+      cookie: staffCookie
+    })
+    expect(cancelled.response.status).toBe(200)
+
+    const conflictingCsv = [
+      'registration_code,name,company_name,mobile,email',
+      'REG-2026-001,不得更新的姓名,不得更新的公司,0911222333,not-updated@example.com',
+      `,衝突時新增者,衝突測試公司,097${suffix},conflict-new@example.com`,
+      'REG-2026-002,陳怡君,遠望顧問股份有限公司,0922444555,yi.updated@example.com'
+    ].join('\n')
+    const conflictPreview = await jsonRequest('/api/import/attendees/preview', {
+      method: 'POST',
+      cookie: adminCookie,
+      body: { csv: conflictingCsv }
+    })
+    expect(conflictPreview.response.status).toBe(200)
+    expect(conflictPreview.data).toMatchObject({
+      count: 3,
+      conflicts: 1,
+      data: [
+        { action: 'update' },
+        { action: 'create' },
+        {
+          action: 'conflict',
+          attendee: { id: 'att-002', status: 'cancelled' },
+          message: '此參加者已取消或更換，不會自動恢復'
+        }
+      ]
+    })
+
+    const rejectedImport = await jsonRequest('/api/import/attendees', {
+      method: 'POST',
+      cookie: adminCookie,
+      body: { csv: conflictingCsv }
+    })
+    expect(rejectedImport.response.status).toBe(409)
+
+    const unchangedOriginal = await jsonRequest('/api/attendees?q=0911222333', {
+      cookie: adminCookie
+    })
+    expect(
+      (
+        unchangedOriginal.data as {
+          data: Array<{ name: string; companyName: string; email: string }>
+        }
+      ).data
+    ).toContainEqual(
+      expect.objectContaining({
+        name: '王小明',
+        companyName: '星辰科技',
+        email: 'ming.wang@example.com'
+      })
+    )
+    const absentConflictCreate = await jsonRequest(
+      `/api/attendees?q=097${suffix}`,
+      { cookie: adminCookie }
+    )
+    expect(
+      (absentConflictCreate.data as { data: Array<unknown> }).data
+    ).toHaveLength(0)
+    const unchangedCancelled = await jsonRequest(
+      '/api/attendees?q=0922444555',
+      { cookie: adminCookie }
+    )
+    expect(
+      (
+        unchangedCancelled.data as {
+          data: Array<{ status: string; companyName: string }>
+        }
+      ).data
+    ).toContainEqual(
+      expect.objectContaining({
+        status: 'cancelled',
+        companyName: '遠望顧問股份有限公司'
+      })
+    )
+  })
+
   it('rejects protected APIs without a session', async () => {
     const search = await jsonRequest('/api/attendees/search?q=王')
     expect(search.response.status).toBe(401)
