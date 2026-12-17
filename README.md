@@ -1,8 +1,6 @@
 # conference-checkin
 
-> **可操作網址：** https://conference-checkin-rho.vercel.app
->
-> **GitHub repository：** https://github.com/wuleoeluw/conference-checkin
+> **成果展示：** https://conference-checkin-rho.vercel.app
 
 ## 目錄
 
