@@ -131,7 +131,7 @@
 - 後端：Nuxt Nitro Server API，提供短請求 REST API。
 - 資料庫：PostgreSQL（建議搭配 Prisma ORM）。
 - 離線支援：PWA Service Worker、議程 localStorage 與報到佇列。
-- 部署方式：單一服務部署（例如 Vercel / Render / Fly.io），資料庫使用託管 PostgreSQL。
+- 部署方式：部署至 Vercel，連結 GitHub 後，`main` 分支有新提交時會自動觸發 Production 部署；資料庫使用託管 PostgreSQL（Supabase）。
 - 主要資料流：
   1. 主辦方匯入報名名單（Excel 轉 CSV）至參加者資料表。
   2. 櫃台掃碼或查詢參加者，呼叫 check-in API 完成報到。
