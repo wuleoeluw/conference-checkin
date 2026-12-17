@@ -469,4 +469,190 @@ describe.skipIf(!enabled)('Prisma check-in integration', () => {
       }
     })
   })
+
+  it('persists time, speaker, and cancellation updates with their events', async () => {
+    await withPrismaMode(async () => {
+      const suffix = crypto.randomUUID()
+      const staffId = `session-update-details-${suffix}`
+      const venue = await prisma.venue.create({
+        data: { name: `Update Details Venue ${suffix}`, capacity: 30 }
+      })
+      const session = await prisma.session.create({
+        data: {
+          title: `Prisma Update Details ${suffix}`,
+          speakerName: 'Original Speaker',
+          venueId: venue.id,
+          startAt: new Date('2027-01-01T10:00:00.000Z'),
+          endAt: new Date('2027-01-01T11:00:00.000Z')
+        }
+      })
+
+      try {
+        const timeChange = await publishSessionUpdate({
+          sessionId: session.id,
+          updateType: 'time_change',
+          payload: {
+            startAt: '2027-01-01T12:00:00.000Z',
+            endAt: '2027-01-01T13:00:00.000Z'
+          },
+          staffId
+        })
+        const speakerChange = await publishSessionUpdate({
+          sessionId: session.id,
+          updateType: 'speaker_change',
+          payload: { speakerName: 'Updated Speaker' },
+          staffId
+        })
+        const cancellation = await publishSessionUpdate({
+          sessionId: session.id,
+          updateType: 'cancelled',
+          payload: {},
+          staffId
+        })
+
+        const [storedSession, storedEvents, listedEvents] = await Promise.all([
+          prisma.session.findUniqueOrThrow({ where: { id: session.id } }),
+          prisma.sessionUpdate.findMany({
+            where: { sessionId: session.id },
+            orderBy: { id: 'asc' }
+          }),
+          getSessionUpdates(timeChange.id - 1)
+        ])
+
+        expect(storedSession.status).toBe('cancelled')
+        expect(storedSession.startAt.toISOString()).toBe(
+          '2027-01-01T12:00:00.000Z'
+        )
+        expect(storedSession.endAt.toISOString()).toBe(
+          '2027-01-01T13:00:00.000Z'
+        )
+        expect(storedSession.speakerName).toBe('Updated Speaker')
+        expect(storedEvents).toHaveLength(3)
+        expect(storedEvents).toEqual([
+          expect.objectContaining({
+            id: timeChange.id,
+            updateType: 'time_change',
+            payloadJson: {
+              startAt: '2027-01-01T12:00:00.000Z',
+              endAt: '2027-01-01T13:00:00.000Z'
+            },
+            createdByStaffId: staffId
+          }),
+          expect.objectContaining({
+            id: speakerChange.id,
+            updateType: 'speaker_change',
+            payloadJson: { speakerName: 'Updated Speaker' },
+            createdByStaffId: staffId
+          }),
+          expect.objectContaining({
+            id: cancellation.id,
+            updateType: 'cancelled',
+            payloadJson: {},
+            createdByStaffId: staffId
+          })
+        ])
+        expect(
+          listedEvents.filter((event) => event.sessionId === session.id)
+        ).toEqual([
+          expect.objectContaining({
+            id: timeChange.id,
+            updateType: 'time_change',
+            payload: {
+              startAt: '2027-01-01T12:00:00.000Z',
+              endAt: '2027-01-01T13:00:00.000Z'
+            },
+            createdByStaffId: staffId
+          }),
+          expect.objectContaining({
+            id: speakerChange.id,
+            updateType: 'speaker_change',
+            payload: { speakerName: 'Updated Speaker' },
+            createdByStaffId: staffId
+          }),
+          expect.objectContaining({
+            id: cancellation.id,
+            updateType: 'cancelled',
+            payload: {},
+            createdByStaffId: staffId
+          })
+        ])
+      } finally {
+        await prisma.sessionUpdate.deleteMany({
+          where: { sessionId: session.id }
+        })
+        await prisma.session.delete({ where: { id: session.id } })
+        await prisma.venue.delete({ where: { id: venue.id } })
+        await prisma.staffUser.deleteMany({ where: { id: staffId } })
+      }
+    })
+  })
+
+  it('does not persist session changes or events when publishing fails', async () => {
+    await withPrismaMode(async () => {
+      const suffix = crypto.randomUUID()
+      const staffId = `session-update-failure-${suffix}`
+      const venue = await prisma.venue.create({
+        data: { name: `Update Failure Venue ${suffix}`, capacity: 30 }
+      })
+      const session = await prisma.session.create({
+        data: {
+          title: `Prisma Update Failure ${suffix}`,
+          speakerName: 'Original Speaker',
+          venueId: venue.id,
+          startAt: new Date('2027-01-01T10:00:00.000Z'),
+          endAt: new Date('2027-01-01T11:00:00.000Z')
+        }
+      })
+      const missingSessionId = crypto.randomUUID()
+
+      try {
+        await expect(
+          publishSessionUpdate({
+            sessionId: missingSessionId,
+            updateType: 'speaker_change',
+            payload: { speakerName: 'Never Applied' },
+            staffId
+          })
+        ).rejects.toThrow('SESSION_NOT_FOUND')
+
+        await expect(
+          publishSessionUpdate({
+            sessionId: session.id,
+            updateType: 'room_change',
+            payload: { venueId: crypto.randomUUID() },
+            staffId
+          })
+        ).rejects.toThrow()
+
+        const [storedSession, sessionEvents, staffEvents] = await Promise.all([
+          prisma.session.findUniqueOrThrow({ where: { id: session.id } }),
+          prisma.sessionUpdate.findMany({
+            where: { sessionId: session.id }
+          }),
+          prisma.sessionUpdate.findMany({
+            where: { createdByStaffId: staffId }
+          })
+        ])
+
+        expect(storedSession.status).toBe('scheduled')
+        expect(storedSession.venueId).toBe(venue.id)
+        expect(storedSession.speakerName).toBe('Original Speaker')
+        expect(storedSession.startAt.toISOString()).toBe(
+          '2027-01-01T10:00:00.000Z'
+        )
+        expect(storedSession.endAt.toISOString()).toBe(
+          '2027-01-01T11:00:00.000Z'
+        )
+        expect(sessionEvents).toHaveLength(0)
+        expect(staffEvents).toHaveLength(0)
+      } finally {
+        await prisma.sessionUpdate.deleteMany({
+          where: { sessionId: session.id }
+        })
+        await prisma.session.delete({ where: { id: session.id } })
+        await prisma.venue.delete({ where: { id: venue.id } })
+        await prisma.staffUser.deleteMany({ where: { id: staffId } })
+      }
+    })
+  })
 })
