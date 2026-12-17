@@ -346,6 +346,11 @@ export function listSessionUpdates(since: number): SessionUpdate[] {
 export function createSessionUpdate(
   input: CreateSessionUpdateInput
 ): SessionUpdate {
+  const relatedSession = sessions.find(
+    (session) => session.id === input.sessionId
+  )
+  if (!relatedSession) throw new Error('SESSION_NOT_FOUND')
+
   const update: SessionUpdate = {
     id: ++sessionUpdateSequence,
     sessionId: input.sessionId,
@@ -356,32 +361,27 @@ export function createSessionUpdate(
   }
   sessionUpdates.push(update)
 
-  const relatedSession = sessions.find(
-    (session) => session.id === input.sessionId
-  )
-  if (relatedSession) {
-    relatedSession.status =
-      input.updateType === 'cancelled' ? 'cancelled' : 'changed'
-    if (
-      input.updateType === 'room_change' &&
-      typeof input.payload.venueId === 'string'
-    ) {
-      relatedSession.venueId = input.payload.venueId
+  relatedSession.status =
+    input.updateType === 'cancelled' ? 'cancelled' : 'changed'
+  if (
+    input.updateType === 'room_change' &&
+    typeof input.payload.venueId === 'string'
+  ) {
+    relatedSession.venueId = input.payload.venueId
+  }
+  if (input.updateType === 'time_change') {
+    if (typeof input.payload.startAt === 'string') {
+      relatedSession.startAt = input.payload.startAt
     }
-    if (input.updateType === 'time_change') {
-      if (typeof input.payload.startAt === 'string') {
-        relatedSession.startAt = input.payload.startAt
-      }
-      if (typeof input.payload.endAt === 'string') {
-        relatedSession.endAt = input.payload.endAt
-      }
+    if (typeof input.payload.endAt === 'string') {
+      relatedSession.endAt = input.payload.endAt
     }
-    if (
-      input.updateType === 'speaker_change' &&
-      typeof input.payload.speakerName === 'string'
-    ) {
-      relatedSession.speakerName = input.payload.speakerName
-    }
+  }
+  if (
+    input.updateType === 'speaker_change' &&
+    typeof input.payload.speakerName === 'string'
+  ) {
+    relatedSession.speakerName = input.payload.speakerName
   }
 
   return update
