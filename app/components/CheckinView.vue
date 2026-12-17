@@ -28,7 +28,14 @@ const {
   queuedCheckins,
   pendingCheckinCount,
   syncingQueue,
+  offlineSearchResults,
+  usingOfflineSearch,
+  offlineAttendeeCache,
+  syncingAttendeeCache,
+  attendeeCacheError,
   loadQueue,
+  loadOfflineAttendeeCache,
+  syncOfflineAttendeeCache,
   syncQueuedCheckins,
   acknowledgeQueuedCheckin,
   searchAttendees,
@@ -57,6 +64,11 @@ function formatQueueTime(value: string | null): string {
 
 function handleOnline(): void {
   void syncQueuedCheckins()
+  void syncOfflineAttendeeCache()
+}
+
+function handleOffline(): void {
+  loadOfflineAttendeeCache()
 }
 
 function closeReplacementModal(): void {
@@ -80,12 +92,16 @@ function handleKeydown(event: KeyboardEvent): void {
 
 onMounted(() => {
   loadQueue()
+  loadOfflineAttendeeCache()
+  void syncOfflineAttendeeCache()
   void syncQueuedCheckins()
   window.addEventListener('online', handleOnline)
+  window.addEventListener('offline', handleOffline)
   window.addEventListener('keydown', handleKeydown)
 })
 onBeforeUnmount(() => {
   window.removeEventListener('online', handleOnline)
+  window.removeEventListener('offline', handleOffline)
   window.removeEventListener('keydown', handleKeydown)
 })
 </script>
@@ -104,6 +120,27 @@ onBeforeUnmount(() => {
         <input :value="counterId" type="text" readonly />
       </label>
     </div>
+
+    <section class="attendee-cache" aria-label="離線名單快取">
+      <div>
+        <strong>離線名單</strong>
+        <p v-if="offlineAttendeeCache">
+          最後同步：{{ formatQueueTime(offlineAttendeeCache.syncedAt) }}。
+          快取報到狀態不是即時狀態，離線報到須等伺服器核對。
+        </p>
+        <p v-else>尚無可用名單快取；請先保持連線並同步，才能離線查詢。</p>
+        <p v-if="attendeeCacheError" class="cache-error" role="status">
+          {{ attendeeCacheError }}
+        </p>
+      </div>
+      <button
+        type="button"
+        :disabled="syncingAttendeeCache"
+        @click="syncOfflineAttendeeCache()"
+      >
+        {{ syncingAttendeeCache ? '同步名單中' : '同步離線名單' }}
+      </button>
+    </section>
 
     <section
       v-if="queuedCheckins.length"
@@ -291,12 +328,57 @@ onBeforeUnmount(() => {
         </div>
       </article>
     </div>
-    <p v-else-if="searchQuery.trim() && !searching" class="empty-search">
+    <div
+      v-if="offlineSearchResults.length"
+      class="attendee-list"
+      aria-label="離線名單搜尋結果"
+    >
+      <article
+        v-for="attendee in offlineSearchResults"
+        :key="attendee.registrationCode"
+        class="attendee-card"
+      >
+        <div>
+          <h3>{{ attendee.name }}</h3>
+          <p>{{ attendee.companyName || '未填公司名稱' }}</p>
+          <p>手機末三碼：{{ attendee.mobileLast3 }}</p>
+          <p>報名編號：{{ attendee.registrationCode }}</p>
+          <p class="offline-attendee-note">
+            快取報到狀態未即時更新；送出後仍待伺服器確認。
+          </p>
+        </div>
+        <div class="attendee-actions">
+          <button
+            type="button"
+            :disabled="checkingIn"
+            @click="
+              submitCheckin(
+                attendee.registrationCode,
+                /^\d{3}$/.test(searchQuery) ? 'mobile' : 'name'
+              )
+            "
+          >
+            {{ usingOfflineSearch ? '加入待同步報到' : '報到' }}
+          </button>
+        </div>
+      </article>
+    </div>
+    <p
+      v-else-if="
+        searchQuery.trim() &&
+        !searching &&
+        (usingOfflineSearch || !searchResults.length)
+      "
+      class="empty-search"
+    >
       沒有符合的參加者。
     </p>
 
     <details class="onsite-section">
       <summary>找不到名單？展開臨時報名</summary>
+      <p class="onsite-offline-note">
+        臨時報名僅限線上建立；離線時不會建立報名或加入待同步報到佇列。
+      </p>
       <form class="onsite-form" @submit.prevent="registerOnSite">
         <label>
           姓名
@@ -485,6 +567,40 @@ onBeforeUnmount(() => {
   font-size: 16px;
 }
 
+.attendee-cache {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 14px;
+  padding: 11px 12px;
+  border: 1px solid #cbd9ed;
+  border-radius: 11px;
+  color: #24324a;
+  background: #f0f5fc;
+  font-size: 13px;
+}
+
+.attendee-cache p {
+  margin: 5px 0 0;
+  line-height: 1.5;
+}
+
+.attendee-cache button {
+  flex: 0 0 auto;
+  min-height: 36px;
+  padding: 7px 10px;
+  border: 1px solid #9aacc8;
+  border-radius: 9px;
+  color: #24324a;
+  background: #fff;
+  font-weight: 800;
+}
+
+.attendee-cache .cache-error {
+  color: #8f1d2c;
+}
+
 .offline-queue {
   margin: 0 0 14px;
   padding: 11px 12px;
@@ -601,6 +717,12 @@ onBeforeUnmount(() => {
 .fallback-flow details[open] summary,
 .onsite-section[open] summary {
   margin-bottom: 14px;
+}
+
+.onsite-offline-note {
+  margin: 0 0 12px;
+  color: #805400;
+  font-size: 13px;
 }
 
 .code-input-row {
@@ -724,6 +846,10 @@ button:disabled {
   text-align: center;
 }
 
+.offline-attendee-note {
+  color: #805400 !important;
+}
+
 .replacement-section {
   margin-top: 28px;
 }
@@ -842,7 +968,8 @@ button:disabled {
   }
 
   .offline-queue-heading,
-  .offline-queue-item {
+  .offline-queue-item,
+  .attendee-cache {
     align-items: stretch;
     flex-direction: column;
   }

@@ -166,6 +166,39 @@ describe.sequential('existing HTTP APIs', () => {
   it('enforces permission matrix for import and session update publishing', async () => {
     const staffCookie = await loginAs()
 
+    const directoryByStaff = await jsonRequest('/api/attendees', {
+      cookie: staffCookie
+    })
+    expect(
+      directoryByStaff.response.status,
+      JSON.stringify(directoryByStaff.data)
+    ).toBe(403)
+
+    const offlineCacheByStaff = await jsonRequest(
+      '/api/attendees/offline-cache',
+      { cookie: staffCookie }
+    )
+    expect(offlineCacheByStaff.response.status).toBe(200)
+    const cachedAttendees = (
+      offlineCacheByStaff.data as {
+        data: Array<Record<string, unknown>>
+        syncedAt: string
+      }
+    ).data
+    expect(cachedAttendees).toContainEqual({
+      registrationCode: 'REG-2026-001',
+      name: '王小明',
+      companyName: '星辰科技',
+      mobileLast3: '333'
+    })
+    expect(offlineCacheByStaff.data).toMatchObject({
+      syncedAt: expect.any(String)
+    })
+    expect(cachedAttendees[0]).not.toHaveProperty('mobile')
+    expect(cachedAttendees[0]).not.toHaveProperty('email')
+    expect(cachedAttendees[0]).not.toHaveProperty('ticketQrCode')
+    expect(cachedAttendees[0]).not.toHaveProperty('status')
+
     const previewByStaff = await jsonRequest('/api/import/attendees/preview', {
       method: 'POST',
       cookie: staffCookie,
@@ -214,6 +247,12 @@ describe.sequential('existing HTTP APIs', () => {
   it('rejects protected APIs without a session', async () => {
     const search = await jsonRequest('/api/attendees/search?q=王')
     expect(search.response.status).toBe(401)
+
+    const offlineCache = await jsonRequest('/api/attendees/offline-cache')
+    expect(
+      offlineCache.response.status,
+      JSON.stringify(offlineCache.data)
+    ).toBe(401)
 
     const checkin = await jsonRequest('/api/checkins', {
       method: 'POST',

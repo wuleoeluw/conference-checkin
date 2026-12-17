@@ -1,6 +1,12 @@
 import { onScopeDispose, watch } from 'vue'
-import type { Attendee } from '~/types/conference'
+import type { Attendee, OfflineAttendee } from '~/types/conference'
 import { readableApiError } from '~/utils/api-error'
+import {
+  readOfflineAttendeeCache,
+  searchOfflineAttendees,
+  writeOfflineAttendeeCache,
+  type StoredOfflineAttendeeCache
+} from '~/utils/offline-attendee-cache'
 
 type CheckinChannel = 'qr' | 'name' | 'mobile'
 type QueueStatus =
@@ -57,7 +63,12 @@ export function useCheckin(initialCounterId: string) {
   const checkinCode = ref('')
   const searchQuery = ref('')
   const searchResults = ref<Attendee[]>([])
+  const offlineSearchResults = ref<OfflineAttendee[]>([])
+  const usingOfflineSearch = ref(false)
   const searching = ref(false)
+  const offlineAttendeeCache = ref<StoredOfflineAttendeeCache | null>(null)
+  const syncingAttendeeCache = ref(false)
+  const attendeeCacheError = ref('')
   const checkingIn = ref(false)
   const checkinMessage = ref('')
   const checkinMessageType = ref<
@@ -165,6 +176,32 @@ export function useCheckin(initialCounterId: string) {
     }
   }
 
+  function loadOfflineAttendeeCache(): void {
+    offlineAttendeeCache.value = readOfflineAttendeeCache()
+  }
+
+  async function syncOfflineAttendeeCache(): Promise<void> {
+    if (!navigator.onLine || syncingAttendeeCache.value) return
+    syncingAttendeeCache.value = true
+    attendeeCacheError.value = ''
+    try {
+      const response = await $fetch<{
+        data: OfflineAttendee[]
+        syncedAt: string
+      }>('/api/attendees/offline-cache')
+      const cache = { attendees: response.data, syncedAt: response.syncedAt }
+      writeOfflineAttendeeCache(cache)
+      offlineAttendeeCache.value = cache
+    } catch (error) {
+      attendeeCacheError.value = readableApiError(
+        error,
+        '名單同步失敗；請確認網路後重試。'
+      )
+    } finally {
+      syncingAttendeeCache.value = false
+    }
+  }
+
   function queueCheckin(
     registrationCode: string,
     channel: CheckinChannel
@@ -195,19 +232,46 @@ export function useCheckin(initialCounterId: string) {
     const query = searchQuery.value.trim()
     if (!query) {
       searchResults.value = []
+      offlineSearchResults.value = []
       return
     }
     searching.value = true
     clearMessage()
+    searchResults.value = []
+    offlineSearchResults.value = []
     try {
+      if (!navigator.onLine) {
+        loadOfflineAttendeeCache()
+        usingOfflineSearch.value = true
+        offlineSearchResults.value = offlineAttendeeCache.value
+          ? searchOfflineAttendees(offlineAttendeeCache.value.attendees, query)
+          : []
+        return
+      }
+
+      usingOfflineSearch.value = false
       const response = await $fetch<{ data: Attendee[] }>(
         `/api/attendees/search?q=${encodeURIComponent(query)}`
       )
       searchResults.value = response.data
     } catch (error) {
-      searchResults.value = []
-      checkinMessage.value = readableApiError(error, '參加者查詢失敗，請重試。')
-      checkinMessageType.value = 'error'
+      const statusCode =
+        typeof error === 'object' && error !== null && 'statusCode' in error
+          ? error.statusCode
+          : null
+      if (!navigator.onLine || statusCode === null) {
+        loadOfflineAttendeeCache()
+        usingOfflineSearch.value = true
+        offlineSearchResults.value = offlineAttendeeCache.value
+          ? searchOfflineAttendees(offlineAttendeeCache.value.attendees, query)
+          : []
+      } else {
+        checkinMessage.value = readableApiError(
+          error,
+          '參加者查詢失敗，請重試。'
+        )
+        checkinMessageType.value = 'error'
+      }
     } finally {
       searching.value = false
     }
@@ -502,7 +566,12 @@ export function useCheckin(initialCounterId: string) {
     checkinCode,
     searchQuery,
     searchResults,
+    offlineSearchResults,
+    usingOfflineSearch,
     searching,
+    offlineAttendeeCache,
+    syncingAttendeeCache,
+    attendeeCacheError,
     checkingIn,
     checkinMessage,
     checkinMessageType,
@@ -518,6 +587,8 @@ export function useCheckin(initialCounterId: string) {
     pendingCheckinCount,
     syncingQueue,
     loadQueue,
+    loadOfflineAttendeeCache,
+    syncOfflineAttendeeCache,
     syncQueuedCheckins,
     acknowledgeQueuedCheckin,
     searchAttendees,

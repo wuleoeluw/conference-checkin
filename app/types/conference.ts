@@ -4,6 +4,7 @@ export type {
   AuthStaff,
   CheckinChannel,
   CheckinResult,
+  OfflineAttendee,
   Session,
   SessionStatus,
   SessionUpdate,

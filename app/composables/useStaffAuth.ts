@@ -1,5 +1,6 @@
 import type { AuthStaff } from '~/types/conference'
 import { readableApiError } from '~/utils/api-error'
+import { clearOfflineAttendeeCache } from '~/utils/offline-attendee-cache'
 
 export function useStaffAuth() {
   const staff = ref<AuthStaff | null>(null)
@@ -31,6 +32,7 @@ export function useStaffAuth() {
 
   async function logout(): Promise<void> {
     await $fetch('/api/auth/logout', { method: 'POST' })
+    clearOfflineAttendeeCache()
     staff.value = null
   }
 

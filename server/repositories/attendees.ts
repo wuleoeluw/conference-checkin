@@ -1,6 +1,7 @@
 import type {
   Attendee,
-  AttendeeReplacement
+  AttendeeReplacement,
+  OfflineAttendee
 } from '../../shared/types/conference'
 import {
   cancelAttendee,
@@ -39,6 +40,34 @@ export async function findAttendees(query: string): Promise<Attendee[]> {
     orderBy: { createdAt: 'asc' }
   })
   return attendees.map(toAttendee)
+}
+
+export async function listOfflineAttendees(): Promise<OfflineAttendee[]> {
+  if (!usesPrisma()) {
+    return listAttendees({ status: 'registered' }).map((attendee) => ({
+      registrationCode: attendee.registrationCode,
+      name: attendee.name,
+      companyName: attendee.companyName,
+      mobileLast3: attendee.mobile.replace(/\D/g, '').slice(-3)
+    }))
+  }
+
+  const attendees = await getPrismaClient().attendee.findMany({
+    where: { status: 'registered' },
+    select: {
+      registrationCode: true,
+      name: true,
+      companyName: true,
+      mobile: true
+    },
+    orderBy: { createdAt: 'asc' }
+  })
+  return attendees.map((attendee) => ({
+    registrationCode: attendee.registrationCode,
+    name: attendee.name,
+    companyName: attendee.companyName,
+    mobileLast3: attendee.mobile.replace(/\D/g, '').slice(-3)
+  }))
 }
 
 export async function findAttendee(

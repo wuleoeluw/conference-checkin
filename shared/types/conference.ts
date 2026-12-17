@@ -19,6 +19,13 @@ export interface Attendee {
   checkinAt: string | null
 }
 
+export interface OfflineAttendee {
+  registrationCode: string
+  name: string
+  companyName: string
+  mobileLast3: string
+}
+
 export interface AttendeeReplacement {
   id: string
   originalAttendeeId: string

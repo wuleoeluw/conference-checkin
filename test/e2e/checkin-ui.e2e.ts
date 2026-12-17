@@ -246,6 +246,103 @@ test('queues check-in while offline and syncs after reconnect', async ({
     .click()
 })
 
+test('searches cached attendees offline and queues server verification', async ({
+  page
+}) => {
+  await loginAsStaff(page)
+  await expect(page.locator('.attendee-cache')).toContainText('最後同步')
+
+  const attendee = await page.evaluate(async () => {
+    const response = await fetch('/api/attendees/on-site', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        name: `離線查詢-${Date.now()}`,
+        companyName: '離線測試公司',
+        mobile: '0912345789'
+      })
+    })
+    return (await response.json()) as {
+      data: { registrationCode: string }
+    }
+  })
+  expect(attendee.data.registrationCode).toBeTruthy()
+  await page.getByRole('button', { name: '同步離線名單' }).click()
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const cache = localStorage.getItem(
+          'conference-checkin-attendee-cache-v1'
+        )
+        return cache?.includes('離線測試公司')
+      })
+    )
+    .toBe(true)
+  const cachedFields = await page.evaluate(() => {
+    const cache = JSON.parse(
+      localStorage.getItem('conference-checkin-attendee-cache-v1') ?? '{}'
+    ) as { attendees?: Array<Record<string, unknown>> }
+    return Object.keys(
+      cache.attendees?.find((item) => item.companyName === '離線測試公司') ?? {}
+    )
+  })
+  expect(cachedFields.sort()).toEqual(
+    ['companyName', 'mobileLast3', 'name', 'registrationCode'].sort()
+  )
+
+  await page.context().setOffline(true)
+  await openSearchFallback(page)
+  await page.getByLabel('姓名或手機末三碼').fill('789')
+  await page.getByRole('button', { name: '查詢' }).click()
+  const offlineCard = page.locator('.attendee-card', {
+    hasText: '離線查詢-'
+  })
+  await expect(offlineCard).toContainText('離線測試公司')
+  await expect(offlineCard).toContainText('手機末三碼：789')
+  await expect(offlineCard).toContainText('快取報到狀態未即時更新')
+  await offlineCard.getByRole('button', { name: '加入待同步報到' }).click()
+  await expect(page.locator('.offline-queue-item.pending')).toContainText(
+    attendee.data.registrationCode
+  )
+  await expect(page.locator('.checkin-message')).toContainText('尚未確認')
+  await expect(page.locator('.offline-queue-item.success')).toHaveCount(0)
+
+  await page.context().setOffline(false)
+  await expect(page.locator('.offline-queue-item.success')).toContainText(
+    '伺服器已確認報到成功',
+    { timeout: 15_000 }
+  )
+
+  await page.getByRole('button', { name: '登出' }).click()
+  await expect(
+    page.getByRole('heading', { name: '登入櫃台系統' })
+  ).toBeVisible()
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        localStorage.getItem('conference-checkin-attendee-cache-v1')
+      )
+    )
+    .toBeNull()
+})
+
+test('offline search explicitly requires syncing when no cache exists', async ({
+  page
+}) => {
+  await loginAsStaff(page)
+  await page.evaluate(() =>
+    localStorage.removeItem('conference-checkin-attendee-cache-v1')
+  )
+  await page.context().setOffline(true)
+  await openSearchFallback(page)
+  await page.getByLabel('姓名或手機末三碼').fill('王小明')
+  await page.getByRole('button', { name: '查詢' }).click()
+  await expect(page.locator('.attendee-cache')).toContainText(
+    '尚無可用名單快取；請先保持連線並同步'
+  )
+  await expect(page.locator('.attendee-card')).toHaveCount(0)
+})
+
 test('shows company names for same-name attendee search results', async ({
   page
 }) => {
@@ -276,4 +373,23 @@ test('shows company names for same-name attendee search results', async ({
   const attendeeList = page.locator('.attendee-list')
   await expect(attendeeList).toContainText('甲公司')
   await expect(attendeeList).toContainText('乙公司')
+
+  await page.getByRole('button', { name: '同步離線名單' }).click()
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const cache = localStorage.getItem(
+          'conference-checkin-attendee-cache-v1'
+        )
+        return cache?.includes('甲公司') && cache.includes('乙公司')
+      })
+    )
+    .toBe(true)
+  await page.context().setOffline(true)
+  await page.getByLabel('姓名或手機末三碼').fill(name)
+  await page.getByRole('button', { name: '查詢' }).click()
+  const offlineAttendeeList = page.locator('[aria-label="離線名單搜尋結果"]')
+  await expect(offlineAttendeeList).toContainText('甲公司')
+  await expect(offlineAttendeeList).toContainText('乙公司')
+  await expect(offlineAttendeeList).toContainText('快取報到狀態未即時更新')
 })
