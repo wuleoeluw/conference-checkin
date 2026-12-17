@@ -311,6 +311,7 @@ export function useCheckin(initialCounterId: string) {
         if (channel === 'name' || channel === 'mobile') {
           searchQuery.value = ''
           searchResults.value = []
+          offlineSearchResults.value = []
         }
       }
     } catch (error) {
