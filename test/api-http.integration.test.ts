@@ -69,6 +69,18 @@ function forgedSessionCookie(staff: {
   return `conference_staff_session=${payload}.${signSession(payload)}`
 }
 
+function expiredSessionCookie(): string {
+  const payload = Buffer.from(
+    JSON.stringify({
+      id: 'staff-001',
+      name: 'Staff 001',
+      role: 'staff',
+      expiresAt: Date.now() - 1
+    })
+  ).toString('base64url')
+  return `conference_staff_session=${payload}.${signSession(payload)}`
+}
+
 async function loginAs(
   credentials: { email: string; password: string } = {
     email: 'staff-001@local.invalid',
@@ -161,6 +173,45 @@ describe.sequential('existing HTTP APIs', () => {
     const me = await jsonRequest('/api/auth/me', { cookie })
     expect(me.response.status).toBe(200)
     expect((me.data as { data: { id: string } }).data.id).toBe('staff-001')
+  })
+
+  it('clears the session on logout and rejects protected requests afterward', async () => {
+    const cookie = await loginAs()
+    const logout = await jsonRequest('/api/auth/logout', {
+      method: 'POST',
+      cookie
+    })
+
+    expect(logout.response.status).toBe(200)
+    expect(logout.response.headers.get('set-cookie')).toMatch(
+      /conference_staff_session=;.*Max-Age=0/i
+    )
+
+    const me = await jsonRequest('/api/auth/me')
+    expect(me.response.status).toBe(401)
+
+    const protectedApi = await jsonRequest('/api/attendees/search?q=王')
+    expect(protectedApi.response.status).toBe(401)
+  })
+
+  it('rejects invalid-signature and expired sessions', async () => {
+    const validCookie = await loginAs()
+    const [cookieName, token] = validCookie.split('=')
+    const [payload, signature] = token.split('.')
+    const invalidSignature = signature.endsWith('A')
+      ? `${signature.slice(0, -1)}B`
+      : `${signature.slice(0, -1)}A`
+    const invalidCookie = `${cookieName}=${payload}.${invalidSignature}`
+
+    const invalidSignatureResponse = await jsonRequest('/api/auth/me', {
+      cookie: invalidCookie
+    })
+    expect(invalidSignatureResponse.response.status).toBe(401)
+
+    const expiredResponse = await jsonRequest('/api/auth/me', {
+      cookie: expiredSessionCookie()
+    })
+    expect(expiredResponse.response.status).toBe(401)
   })
 
   it('enforces permission matrix for import and session update publishing', async () => {
