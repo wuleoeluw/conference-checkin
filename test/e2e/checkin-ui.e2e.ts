@@ -293,6 +293,91 @@ test('queues check-in while offline and syncs after reconnect', async ({
     .click()
 })
 
+test('restores a queued check-in after reload and syncs when reconnected', async ({
+  page
+}) => {
+  await loginAsStaff(page)
+  await page.route('**/api/checkins', (route) => route.abort())
+
+  await page.getByLabel('QR code 或報名編號').fill('REG-2026-002')
+  await page.locator('.code-form').getByRole('button', { name: '報到' }).click()
+  await expect(page.locator('.offline-queue-item.pending')).toContainText(
+    'REG-2026-002'
+  )
+
+  await page.unroute('**/api/checkins')
+  await page.reload()
+  const restoredItem = page.locator('.offline-queue-item')
+  await expect(restoredItem).toHaveClass(/success|duplicate/, {
+    timeout: 15_000
+  })
+  await expect(restoredItem).toContainText('嘗試 1 次')
+})
+
+test('retries a queue item left syncing by an interrupted request', async ({
+  page
+}) => {
+  await loginAsStaff(page)
+  await page.evaluate(() => {
+    const now = new Date().toISOString()
+    localStorage.setItem(
+      'conference-checkin-offline-queue-v1',
+      JSON.stringify([
+        {
+          id: crypto.randomUUID(),
+          registrationCode: 'REG-2026-002',
+          channel: 'qr',
+          counterId: 'counter-1',
+          queuedAt: now,
+          status: 'syncing',
+          attempts: 1,
+          lastAttemptAt: now,
+          lastResultMessage: '正在等待伺服器確認。',
+          lastLogId: null
+        }
+      ])
+    )
+  })
+
+  await page.reload()
+  const restoredItem = page.locator('.offline-queue-item')
+  await expect(restoredItem).toHaveClass(/success|duplicate/, {
+    timeout: 15_000
+  })
+  await expect(restoredItem).toContainText('嘗試 2 次')
+})
+
+test('does not add the same ticket to the offline queue twice', async ({
+  page
+}) => {
+  await loginAsStaff(page)
+  await page.context().setOffline(true)
+
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    await page.getByLabel('QR code 或報名編號').fill('REG-2026-002')
+    await page
+      .locator('.code-form')
+      .getByRole('button', { name: '報到' })
+      .click()
+    await expect(page.locator('.offline-queue-item.pending')).toContainText(
+      'REG-2026-002'
+    )
+  }
+
+  await expect(page.locator('.offline-queue-item')).toHaveCount(1)
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const queue = JSON.parse(
+          localStorage.getItem('conference-checkin-offline-queue-v1') ?? '[]'
+        ) as Array<{ registrationCode: string }>
+        return queue.filter((item) => item.registrationCode === 'REG-2026-002')
+          .length
+      })
+    )
+    .toBe(1)
+})
+
 test('searches cached attendees offline and queues server verification', async ({
   page
 }) => {
