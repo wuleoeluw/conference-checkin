@@ -114,6 +114,35 @@ test('syncs session and venue updates to another client without refresh', async 
   await attendeePage.close()
 })
 
+test('loads the full agenda after reconnecting from an initial load failure', async ({
+  page
+}) => {
+  let allowAgendaRequest = false
+  await page.addInitScript(() => {
+    localStorage.removeItem('conference-checkin-agenda-v1')
+    localStorage.removeItem('conference-checkin-update-cursor-v1')
+  })
+  await page.route('**/api/sessions', async (route) => {
+    if (allowAgendaRequest) {
+      await route.continue()
+    } else {
+      await route.abort()
+    }
+  })
+
+  await page.goto('/')
+  await expect(page.locator('.error-banner')).toContainText('目前無法取得議程')
+
+  await page.context().setOffline(true)
+  allowAgendaRequest = true
+  await page.context().setOffline(false)
+
+  await expect(
+    page.locator('.session-card').filter({ hasText: '2027 產業趨勢關鍵觀察' })
+  ).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByText('定期同步中')).toBeVisible()
+})
+
 test('prevents duplicate check-in for the same attendee', async ({ page }) => {
   await loginAsStaff(page)
   await openOnSiteRegistration(page)

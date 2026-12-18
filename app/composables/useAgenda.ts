@@ -29,6 +29,7 @@ export function useAgenda() {
   let syncTimer: number | undefined
   let syncing = false
   let started = false
+  let hasLoadedAgenda = false
 
   function readCachedAgenda(): CachedAgenda | null {
     try {
@@ -121,6 +122,7 @@ export function useAgenda() {
       usingCache.value = false
       syncedAt.value = new Date().toISOString()
       persistAgenda()
+      hasLoadedAgenda = true
     } catch {
       if (cached) {
         usingCache.value = true
@@ -141,6 +143,14 @@ export function useAgenda() {
 
     syncing = true
     try {
+      if (!hasLoadedAgenda) {
+        await loadAgenda()
+        if (!hasLoadedAgenda) {
+          syncStatus.value = 'reconnecting'
+          return
+        }
+      }
+
       const [updatesResponse, venuesResponse] = await Promise.all([
         $fetch<{ data: SessionUpdate[] }>(
           `/api/session-updates?since=${lastEventId.value}`,
