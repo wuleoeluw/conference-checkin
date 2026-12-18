@@ -421,7 +421,7 @@ admin@conference.local / admin1234
 
 1. 使用工作人員帳號登入，搜尋一位測試參加者並完成報到；確認畫面顯示報到成功，再查詢同一位參加者，確認系統會提示已報到而不會重複報到。
 2. 使用管理員帳號登入，確認參加者清單及報到狀態與剛才的操作一致。
-3. 在管理員頁面匯入 CSV：選擇檔案並按「驗證並預覽」，確認預覽資料正確後再確認匯入；完成後檢查匯入結果與參加者清單。可使用專案內的 [`sample.csv`](sample.csv) 作為範例，或使用[這份 CSV 範例](https://drive.google.com/file/d/1aZab7X9XAxzQmGoIlcziS4Ws8-DLmGA-/view)。
+3. 在管理員頁面匯入 CSV：選擇檔案並按「驗證並預覽」，確認預覽資料正確後再確認匯入；完成後檢查匯入結果與參加者清單。可使用[這份 CSV 範例](https://drive.google.com/file/d/1aZab7X9XAxzQmGoIlcziS4Ws8-DLmGA-/view)。
 
 如需測試 QR code 掃描，可使用此[QR code 範例](https://i.urusai.cc/a/KiWFU)。
 
