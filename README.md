@@ -138,7 +138,7 @@
 
 - 前端：Nuxt 4（Vue 3、TypeScript），以行動裝置優先設計。
 - 後端：Nuxt Nitro Server API，提供短請求 REST API。
-- 資料庫：PostgreSQL（建議搭配 Prisma ORM）。
+- 資料庫：PostgreSQL，透過 Prisma ORM 存取資料。本機另提供記憶體模式，方便快速展示與測試。
 - 離線支援：PWA Service Worker、議程 localStorage 與報到佇列。
 - 部署方式：部署至 Vercel，連結 GitHub 後，`main` 分支有新提交時會自動觸發 Production 部署；資料庫使用託管 PostgreSQL（Supabase）。
 - 主要資料流：
