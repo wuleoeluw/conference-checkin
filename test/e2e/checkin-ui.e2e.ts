@@ -1,9 +1,67 @@
-import type { Page } from '@playwright/test'
+import type { Browser, BrowserContext, Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
+
+const RECONNECT_TEST_SESSION_ID = 'sess-002'
+
+interface PublishedUpdate {
+  id: number
+  sessionId: string
+  updateType: string
+  payload: Record<string, unknown>
+  createdByStaffId: string
+  createdAt: string
+}
 
 async function openCheckin(page: Page): Promise<void> {
   await page.goto('/')
   await page.getByRole('button', { name: '櫃台報到' }).click()
+}
+
+async function openFreshAgenda(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    localStorage.removeItem('conference-checkin-agenda-v1')
+    localStorage.removeItem('conference-checkin-update-cursor-v1')
+  })
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: '議程' })).toBeVisible()
+}
+
+async function openIsolatedAgenda(
+  browser: Browser
+): Promise<{ context: BrowserContext; page: Page }> {
+  const context = await browser.newContext()
+  const page = await context.newPage()
+  await openFreshAgenda(page)
+  return { context, page }
+}
+
+async function publishSessionUpdate(
+  page: Page,
+  updateType: 'room_change' | 'time_change' | 'speaker_change' | 'notice',
+  payload: Record<string, string>
+): Promise<PublishedUpdate> {
+  return page.evaluate(
+    async ({ sessionId, type, updatePayload }) => {
+      const response = await fetch('/api/session-updates', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          sessionId,
+          updateType: type,
+          payload: updatePayload
+        })
+      })
+      if (!response.ok) {
+        throw new Error(`Publishing session update failed: ${response.status}`)
+      }
+      return ((await response.json()) as { data: PublishedUpdate }).data
+    },
+    {
+      sessionId: RECONNECT_TEST_SESSION_ID,
+      type: updateType,
+      updatePayload: payload
+    }
+  )
 }
 
 async function waitCheckinState(page: Page): Promise<'login' | 'checkin'> {
@@ -140,7 +198,215 @@ test('loads the full agenda after reconnecting from an initial load failure', as
   await expect(
     page.locator('.session-card').filter({ hasText: '2027 產業趨勢關鍵觀察' })
   ).toBeVisible({ timeout: 15_000 })
+  await expect(page.locator('.session-card')).toHaveCount(2)
+  await expect(page.locator('.error-banner')).toHaveCount(0)
   await expect(page.getByText('定期同步中')).toBeVisible()
+})
+
+test('catches up all session updates published while the attendee is offline', async ({
+  page,
+  browser
+}) => {
+  await loginAsStaff(page)
+  const { context: attendeeContext, page: attendeePage } =
+    await openIsolatedAgenda(browser)
+  await attendeeContext.setOffline(true)
+
+  const roomUpdate = await publishSessionUpdate(page, 'room_change', {
+    venueId: 'venue-b'
+  })
+  const timeUpdate = await publishSessionUpdate(page, 'time_change', {
+    startAt: '2027-03-21T11:30:00+08:00',
+    endAt: '2027-03-21T12:15:00+08:00'
+  })
+  const speakerUpdate = await publishSessionUpdate(page, 'speaker_change', {
+    speakerName: '離線期間更新講者'
+  })
+
+  await attendeeContext.setOffline(false)
+  await expect(attendeePage.locator('.update-alert')).toContainText(
+    '講者已更換',
+    { timeout: 15_000 }
+  )
+  await expect(
+    attendeePage
+      .locator('.session-card')
+      .filter({
+        hasText: 'AI 導入實戰與治理'
+      })
+      .locator('.venue')
+  ).toHaveText('B 廳')
+  await expect(
+    attendeePage
+      .locator('.session-card')
+      .filter({ hasText: 'AI 導入實戰與治理' })
+      .locator('.speaker')
+  ).toHaveText('離線期間更新講者')
+  await expect
+    .poll(() =>
+      attendeePage.evaluate(() => {
+        const cached = JSON.parse(
+          localStorage.getItem('conference-checkin-agenda-v1') ?? '{}'
+        ) as {
+          sessions?: Array<{
+            id: string
+            startAt: string
+            endAt: string
+            speakerName: string
+          }>
+        }
+        const session = cached.sessions?.find((item) => item.id === 'sess-002')
+        return session
+          ? {
+              startAt: new Date(session.startAt).toISOString(),
+              endAt: new Date(session.endAt).toISOString(),
+              speakerName: session.speakerName
+            }
+          : undefined
+      })
+    )
+    .toMatchObject({
+      startAt: '2027-03-21T03:30:00.000Z',
+      endAt: '2027-03-21T04:15:00.000Z',
+      speakerName: '離線期間更新講者'
+    })
+  await expect
+    .poll(() =>
+      attendeePage.evaluate(() =>
+        Number(
+          localStorage.getItem('conference-checkin-update-cursor-v1') ?? '0'
+        )
+      )
+    )
+    .toBe(speakerUpdate.id)
+  expect([roomUpdate.id, timeUpdate.id, speakerUpdate.id]).toEqual([
+    roomUpdate.id,
+    roomUpdate.id + 1,
+    roomUpdate.id + 2
+  ])
+  await attendeeContext.close()
+})
+
+test('shows the last room after two consecutive room changes', async ({
+  page,
+  browser
+}) => {
+  await loginAsStaff(page)
+  const { context: attendeeContext, page: attendeePage } =
+    await openIsolatedAgenda(browser)
+  await attendeeContext.setOffline(true)
+
+  await publishSessionUpdate(page, 'room_change', { venueId: 'venue-b' })
+  const lastUpdate = await publishSessionUpdate(page, 'room_change', {
+    venueId: 'venue-c'
+  })
+
+  await attendeeContext.setOffline(false)
+  const sessionCard = attendeePage
+    .locator('.session-card')
+    .filter({ hasText: 'AI 導入實戰與治理' })
+  await expect(sessionCard.locator('.venue')).toHaveText('C 廳', {
+    timeout: 15_000
+  })
+  await expect(attendeePage.locator('.update-alert')).toContainText(
+    '場次已更換廳別'
+  )
+  await expect
+    .poll(() =>
+      attendeePage.evaluate(() =>
+        Number(
+          localStorage.getItem('conference-checkin-update-cursor-v1') ?? '0'
+        )
+      )
+    )
+    .toBe(lastUpdate.id)
+  await attendeeContext.close()
+})
+
+test('does not display a duplicate notification when an event is replayed', async ({
+  page,
+  browser
+}) => {
+  await loginAsStaff(page)
+  const update = await publishSessionUpdate(page, 'notice', {
+    message: '議程異動重複事件測試'
+  })
+  const { context: attendeeContext, page: attendeePage } =
+    await openIsolatedAgenda(browser)
+  let replayRequests = 0
+  await attendeePage.route('**/api/session-updates**', async (route) => {
+    replayRequests += 1
+    await route.fulfill({ json: { data: [update, update] } })
+  })
+  await attendeePage.reload()
+
+  await expect(attendeePage.locator('.update-alert')).toContainText(
+    '議程異動重複事件測試'
+  )
+  await expect(attendeePage.locator('.update-alert')).toHaveCount(1)
+  await expect
+    .poll(() => replayRequests, { timeout: 10_000 })
+    .toBeGreaterThanOrEqual(2)
+  await expect(attendeePage.locator('.update-alert')).toHaveCount(1)
+  await expect
+    .poll(() =>
+      attendeePage.evaluate(() =>
+        Number(
+          localStorage.getItem('conference-checkin-update-cursor-v1') ?? '0'
+        )
+      )
+    )
+    .toBe(update.id)
+  await attendeeContext.close()
+})
+
+test('syncs updates when returning to a background agenda tab', async ({
+  page,
+  browser
+}) => {
+  await loginAsStaff(page)
+  const { context: attendeeContext, page: attendeePage } =
+    await openIsolatedAgenda(browser)
+  await expect(attendeePage.getByText('定期同步中')).toBeVisible()
+  await attendeePage.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      value: 'hidden'
+    })
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await expect
+    .poll(() => attendeePage.evaluate(() => document.visibilityState))
+    .toBe('hidden')
+
+  const update = await publishSessionUpdate(page, 'notice', {
+    message: '背景分頁返回同步測試'
+  })
+  await attendeePage.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      value: 'visible'
+    })
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await expect
+    .poll(() => attendeePage.evaluate(() => document.visibilityState))
+    .toBe('visible')
+
+  await expect(attendeePage.locator('.update-alert')).toContainText(
+    '背景分頁返回同步測試',
+    { timeout: 10_000 }
+  )
+  await expect
+    .poll(() =>
+      attendeePage.evaluate(() =>
+        Number(
+          localStorage.getItem('conference-checkin-update-cursor-v1') ?? '0'
+        )
+      )
+    )
+    .toBe(update.id)
+  await attendeeContext.close()
 })
 
 test('prevents duplicate check-in for the same attendee', async ({ page }) => {
