@@ -1,6 +1,27 @@
 # conference-checkin
 
-> **成果展示：** https://conference-checkin-rho.vercel.app
+## 快速體驗
+
+- **[開啟線上展示](https://conference-checkin-rho.vercel.app)**
+- [查看測試用 QR Code](https://i.urusai.cc/a/KiWFU)
+- [查看 CSV 匯入範例](https://drive.google.com/file/d/1aZab7X9XAxzQmGoIlcziS4Ws8-DLmGA-/view)
+
+### 測試帳號
+
+以下帳號僅供線上展示環境測試：
+
+| 角色     | 帳號                    | 密碼      |
+| -------- | ----------------------- | --------- |
+| 工作人員 | staff-001@local.invalid | staff1234 |
+| 管理員   | admin@conference.local  | admin1234 |
+
+### 建議體驗流程
+
+1. 開啟兩個視窗：一個查看參加者端，另一個登入工作人員端。
+2. 由工作人員發布場次異動，確認參加者端能看到更新。
+3. 使用 QR Code 報到，再試一次，確認系統提示重複報到。
+4. 模擬網路中斷，確認仍可查看議程，並觀察離線報到是否待同步。
+5. 恢復網路，確認報到結果與場次異動完成同步。
 
 ## 目錄
 
