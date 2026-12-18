@@ -446,9 +446,21 @@ pnpm build
 - **離線名單快取**（`pnpm test -- offline-attendee-cache`）：驗證 24 小時期限、損毀資料清除，以及允許保存的欄位。
 - **報到併發測試**（`pnpm test -- checkin-concurrency`）：模擬 8 個櫃台同時操作同一張票，確認只有一次操作成功，且整批操作在 3 秒內完成。
 
+#### 報到併發測試分層
+
+| 測試層級                         | 驗證內容                                                                                                           | 使用 PostgreSQL          |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ------------------------ |
+| Domain                           | 8 個並行操作、唯一成功，並驗證整批操作的 3 秒測試門檻                                                              | 否                       |
+| Prisma Integration（資料庫層級） | 8 個並行報到、唯一成功，並核對報到狀態與稽核紀錄                                                                   | 是                       |
+| HTTP + Prisma Integration        | 啟動 Nuxt API 測試伺服器、建立工作人員並同時送出 8 個 HTTP 報到請求；驗證 API 回應與 PostgreSQL 狀態、稽核紀錄一致 | 是                       |
+| Playwright E2E                   | 使用者操作、防重複提示與離線復原流程                                                                               | 依測試設定               |
+| 部署環境手動測試                 | 以真實裝置及網路確認操作體驗                                                                                       | 是（使用獨立測試資料庫） |
+
+PostgreSQL 整合測試用於驗證併發正確性；正式部署環境的端到端效能另以實機量測評估。
+
 #### 自動化測試範圍說明
 
-目前的報到併發測試使用記憶體資料呼叫 domain 函式，可驗證同票併發時只成功一次，並檢查整批操作是否在測試門檻內完成。它未涵蓋前端掃碼、HTTP 網路往返、Vercel Function 啟動時間或 Supabase 存取，因此不作為上述現場效能驗收的實測結果。
+Domain 層級的報到併發測試使用記憶體資料呼叫 domain 函式，可驗證同票併發時只成功一次，並檢查整批操作是否在測試門檻內完成；Prisma 整合測試則另外驗證資料庫層級與 HTTP + PostgreSQL 併發行為。這些自動化測試不涵蓋正式部署環境中的前端掃碼、網路往返、Vercel Function 啟動時間或現場網路狀況，因此不作為正式環境效能驗收的實測結果。
 
 Playwright UI 測試可驗證本機建置環境中的操作流程與畫面行為；除非另外連接部署環境並記錄量測數據，否則也不代表正式部署或弱網情境下的實測效能。
 
@@ -511,7 +523,7 @@ RUN_PRISMA_INTEGRATION=true pnpm test -- checkin-prisma.integration
 
 #### CI 測試
 
-CI（[ci.yml](.github/workflows/ci.yml)）會執行格式檢查、lint、unit/domain 測試、build、API HTTP 整合測試及 UI E2E。Prisma 整合測試則使用 CI 專用 PostgreSQL service，套用 migration 後執行；不需要 Vercel 環境變數，也不會連到正式資料庫。
+CI（[ci.yml](.github/workflows/ci.yml)）會執行格式檢查、lint、unit/domain 測試、build、API HTTP 整合測試及 UI E2E。Prisma 整合測試則使用 CI 專用 PostgreSQL service，套用 migration 後執行；不需要 Vercel 環境變數，也不會連到正式資料庫。可查看[成功的 GitHub Actions 執行紀錄（run #102，包含 Prisma Integration job）](https://github.com/wuleoeluw/conference-checkin/actions/runs/50301652870)。
 
 ### 3. Preview 部署設定與手動測試
 
