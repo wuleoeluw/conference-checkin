@@ -1,12 +1,12 @@
 import { onScopeDispose, watch } from 'vue'
 import type { Attendee, OfflineAttendee } from '~/types/conference'
-import { readableApiError } from '~/utils/api-error'
+import { readableApiError } from '../utils/api-error'
 import {
   readOfflineAttendeeCache,
   searchOfflineAttendees,
   writeOfflineAttendeeCache,
   type StoredOfflineAttendeeCache
-} from '~/utils/offline-attendee-cache'
+} from '../utils/offline-attendee-cache'
 
 type CheckinChannel = 'qr' | 'name' | 'mobile'
 type QueueStatus =
@@ -540,6 +540,7 @@ export function useCheckin(initialCounterId: string) {
     }
     replacing.value = true
     clearMessage()
+    let replacement: Attendee
     try {
       const response = await $fetch<{
         data: {
@@ -556,16 +557,46 @@ export function useCheckin(initialCounterId: string) {
           reason: replacementForm.reason || undefined
         }
       })
-      checkinCode.value = response.data.replacement.registrationCode
-      searchQuery.value = response.data.replacement.name
-      searchResults.value = [response.data.replacement]
-      await submitCheckin(response.data.replacement.registrationCode, 'name')
-      registeredAttendee.value = response.data.replacement
-      replacingAttendee.value = null
+      replacement = response.data.replacement
     } catch (error) {
       checkinMessage.value = readableApiError(error, '更換參加者失敗，請重試。')
       checkinMessageType.value = 'error'
+      replacing.value = false
+      return
+    }
+
+    checkinCode.value = replacement.registrationCode
+    searchQuery.value = replacement.name
+    searchResults.value = [replacement]
+    registeredAttendee.value = replacement
+    replacingAttendee.value = null
+    try {
+      await submitCheckin(replacement.registrationCode, 'name')
+    } catch (error) {
+      checkinMessage.value = readableApiError(
+        error,
+        '報到請求失敗，請重新核對。'
+      )
+      checkinMessageType.value = 'error'
     } finally {
+      if (checkinMessageType.value === 'pending') {
+        checkinMessage.value =
+          `換人已完成，但新參加者報到尚未確認。${checkinMessage.value}` +
+          '伺服器確認報到成功前不得發放識別證。'
+      } else if (checkinMessageType.value === 'error') {
+        checkinMessage.value =
+          `換人已完成，但新參加者報到失敗或尚未確認。${checkinMessage.value}` +
+          '請重新查詢並核對報到狀態；伺服器確認成功前不得發放識別證。'
+      } else if (checkinMessageType.value === 'duplicate') {
+        checkinMessage.value = `換人已完成；${checkinMessage.value}`
+      }
+      if (
+        checkinMessageType.value === 'pending' ||
+        checkinMessageType.value === 'error'
+      ) {
+        searchQuery.value = replacement.name
+        searchResults.value = [replacement]
+      }
       replacing.value = false
     }
   }
