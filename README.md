@@ -303,6 +303,14 @@ pnpm test:ui
 pnpm build
 ```
 
+#### 需求與測試對照
+
+| 情境               | 指令                                               | 測試檔案                                                                                                                               |
+| ------------------ | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| 場次異動與事件重播 | `pnpm test -- api-http.integration`                | [`test/api-http.integration.test.ts`](./test/api-http.integration.test.ts)                                                             |
+| 場次異動即時顯示   | `pnpm test:ui`                                     | [`test/e2e/checkin-ui.e2e.ts`](./test/e2e/checkin-ui.e2e.ts)                                                                           |
+| 重複／併發報到     | `pnpm test -- checkin-concurrency`、`pnpm test:ui` | [`test/checkin-concurrency.test.ts`](./test/checkin-concurrency.test.ts)、[`test/e2e/checkin-ui.e2e.ts`](./test/e2e/checkin-ui.e2e.ts) |
+
 #### 測試範圍
 
 - **Domain 測試**（`pnpm test -- domain`）：執行 `domain.test.ts` 中的 domain 測試。
