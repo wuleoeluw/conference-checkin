@@ -423,6 +423,6 @@ admin@conference.local / admin1234
 2. 使用管理員帳號登入，確認參加者清單及報到狀態與剛才的操作一致。
 3. 在管理員頁面匯入 CSV：選擇檔案並按「驗證並預覽」，確認預覽資料正確後再確認匯入；完成後檢查匯入結果與參加者清單。可使用[這份 CSV 範例](https://drive.google.com/file/d/1aZab7X9XAxzQmGoIlcziS4Ws8-DLmGA-/view)。
 
-如需測試 QR code 掃描，可使用此[QR code 範例](https://i.urusai.cc/a/KiWFU)。
+如需測試 QR code 掃描，可使用此[QR code 相簿](https://i.urusai.cc/a/KiWFU)。
 
 備註：目前開發者尚未擁有寄件網域，因此 `Resend` 只能成功寄送 QR code 憑證至開發者個人信箱；寄送至非開發者電子郵件時會發生錯誤。
