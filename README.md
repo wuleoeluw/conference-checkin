@@ -364,6 +364,11 @@ AI 曾建議詢問是否需要 Email 或 LINE 通知，以及櫃台使用的設�
 
 ## 本機啟動與測試
 
+### 環境需求
+
+- Node.js 22
+- pnpm 10
+
 ### 1. 本機啟動
 
 ```bash
@@ -390,6 +395,12 @@ admin@conference.local / admin1234
 ### 2. 自動化測試
 
 本機可執行以下檢查：
+
+首次在本機執行 E2E 測試前，請先安裝 Playwright Chromium：
+
+```bash
+pnpm exec playwright install chromium
+```
 
 ```bash
 pnpm format:check
@@ -437,6 +448,10 @@ Playwright UI 測試可驗證本機建置環境中的操作流程與畫面行為
 - 場次不存在時，不留下場次異動或事件
 
 #### UI 與 E2E 測試
+
+```bash
+pnpm test:ui
+```
 
 `pnpm test:ui` 使用 Playwright Chromium 的 mobile viewport 執行測試，並以 `nuxt build + nuxt preview` 啟動全新伺服器。
 
