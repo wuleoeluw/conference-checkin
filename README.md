@@ -1,4 +1,6 @@
-# conference-checkin
+# Conference Check-in｜研討會報到與即時議程系統
+
+> 為兩天、四廳、八個報到櫃台的研討會設計，整合 QR Code 報到、即時議程異動、場地人數資訊與弱網環境下的離線操作機制。
 
 ## 快速體驗
 
