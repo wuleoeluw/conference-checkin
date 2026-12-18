@@ -372,9 +372,9 @@ RUN_PRISMA_INTEGRATION=true pnpm test -- checkin-prisma.integration
 
 CI（[ci.yml](.github/workflows/ci.yml)）會執行格式檢查、lint、unit/domain 測試、build、API HTTP 整合測試及 UI E2E。Prisma 整合測試則使用 CI 專用 PostgreSQL service，套用 migration 後執行；不需要 Vercel 環境變數，也不會連到正式資料庫。
 
-### 3. 部署後手動驗收
+### 3. Preview 部署設定與手動測試
 
-請在 Vercel 的 Preview 部署手動驗收，建議連接獨立的測試資料庫，避免手動操作影響正式資料。部署資料庫 migration 時使用：
+請在 Vercel 的 Preview 部署進行手動測試，並連接獨立的測試資料庫，避免測試影響正式資料。部署資料庫 migration 時使用：
 
 ```bash
 pnpm db:migrate:deploy
@@ -405,7 +405,7 @@ pnpm db:seed
 - 目前示範登入、固定種子帳號及舊密碼升級流程是作業展示取捨；正式使用前需改為安全的帳號佈建、密碼重設與 MFA 流程。
 - 源碼或 Git 歷史若曾包含敏感值，應立即輪替對應憑證，而不只是刪除檔案。
 
-部署後手動驗收可使用以下帳號登入：
+完成部署與資料庫設定後，開啟 Vercel Preview 網址，使用以下種子帳號登入測試：
 
 ```text
 工作人員：
@@ -417,6 +417,12 @@ pnpm db:seed
 admin@conference.local / admin1234
 ```
 
-使用管理員帳號登入後，可上傳 CSV，或查詢全部參加者清單及狀態。需要 CSV 範例時，可使用[這份檔案](https://drive.google.com/file/d/1aZab7X9XAxzQmGoIlcziS4Ws8-DLmGA-/view)。
+建議依序確認以下流程：
 
-目前開發者尚未擁有寄件網域，因此 `Resend` 只能成功寄送 QR code 憑證至開發者個人信箱；寄送至非開發者電子郵件時會發生錯誤。
+1. 使用工作人員帳號登入，搜尋一位測試參加者並完成報到；確認畫面顯示報到成功，再查詢同一位參加者，確認系統會提示已報到而不會重複報到。
+2. 使用管理員帳號登入，確認參加者清單及報到狀態與剛才的操作一致。
+3. 在管理員頁面匯入 CSV：選擇檔案並按「驗證並預覽」，確認預覽資料正確後再確認匯入；完成後檢查匯入結果與參加者清單。可使用專案內的 [`sample.csv`](sample.csv) 作為範例，或使用[這份 CSV 範例](https://drive.google.com/file/d/1aZab7X9XAxzQmGoIlcziS4Ws8-DLmGA-/view)。
+
+如需測試 QR code 掃描，可使用此[QR code 範例](https://i.urusai.cc/a/KiWFU)。
+
+備註：目前開發者尚未擁有寄件網域，因此 `Resend` 只能成功寄送 QR code 憑證至開發者個人信箱；寄送至非開發者電子郵件時會發生錯誤。
